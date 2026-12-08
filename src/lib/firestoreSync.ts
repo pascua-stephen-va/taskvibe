@@ -167,14 +167,16 @@ export async function seedInitialWorkspaceIfEmpty(params: {
     });
 
     const boardsCollectionPath = `${wsCollectionPath}/${targetWorkspace.id}/boards`;
-    boards.slice(0, 5).forEach((board) => {
-      const boardRef = doc(firestore, boardsCollectionPath, board.id);
-      batch.set(boardRef, {
-        ...board,
-        ownerId: uid,
-        updatedAt: serverTimestamp(),
+    if (boards.length > 0) {
+      boards.slice(0, 5).forEach((board) => {
+        const boardRef = doc(firestore, boardsCollectionPath, board.id);
+        batch.set(boardRef, {
+          ...board,
+          ownerId: uid,
+          updatedAt: serverTimestamp(),
+        });
       });
-    });
+    }
 
     await batch.commit();
     return targetWorkspace.id;

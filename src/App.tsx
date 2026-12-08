@@ -30,10 +30,8 @@ import {
 } from './types/kanban';
 import {
   INITIAL_AUTOMATIONS,
-  INITIAL_BOARDS,
   INITIAL_INTEGRATIONS,
   INITIAL_MEMBERS,
-  INITIAL_NOTIFICATIONS,
   INITIAL_WORKSPACES,
 } from './data/seedData';
 import {
@@ -54,13 +52,16 @@ import { CardDetailModal } from './components/CardDetailModal';
 import { CommandPalette } from './components/CommandPalette';
 import {
   AutomationModal,
+  CreateBoardModal,
   InviteMemberModal,
   QuickCreateModal,
 } from './components/ActionModals';
 import { Footer } from './components/Footer';
 import { LoginPage } from './components/LoginPage';
+import { EmptyBoardsState, TutorialPhase } from './components/TutorialPhase';
 
 const AUTH_STORAGE_KEY = 'taskvibe-auth-user';
+const TUTORIAL_DISMISSED_KEY = 'taskvibe-tutorial-dismissed';
 
 interface AuthUser {
   uid?: string;
@@ -69,11 +70,19 @@ interface AuthUser {
   photoURL?: string;
 }
 
+function isAutostartMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  } catch {
+    return false;
+  }
+}
+
 function getInitialAuthUser(): AuthUser | null {
   if (typeof window === 'undefined') return null;
   try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
+    if (isAutostartMode()) {
       return { email: 'priya.nair@webvi.be', name: 'Priya Nair' };
     }
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
@@ -89,10 +98,13 @@ function getInitialAuthUser(): AuthUser | null {
 }
 
 export default function App() {
+  const autostart = isAutostartMode();
   const [authUser, setAuthUser] = useState<AuthUser | null>(() =>
-    isFirebaseConfigured ? null : getInitialAuthUser()
+    autostart ? getInitialAuthUser() : isFirebaseConfigured ? null : getInitialAuthUser()
   );
-  const [authReady, setAuthReady] = useState<boolean>(!isFirebaseConfigured);
+  const [authReady, setAuthReady] = useState<boolean>(
+    autostart || !isFirebaseConfigured
+  );
   const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     getSavedThemeMode()
@@ -106,10 +118,8 @@ export default function App() {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(
     INITIAL_WORKSPACES[0].id
   );
-  const [boards, setBoards] = useState<Board[]>(INITIAL_BOARDS);
-  const [activeBoardId, setActiveBoardId] = useState<string>(
-    INITIAL_BOARDS[0].id
-  );
+  const [boards, setBoards] = useState<Board[]>([]);
+  const [activeBoardId, setActiveBoardId] = useState<string>('');
   const [activeSection, setActiveSection] =
     useState<WorkspaceSection>('boards');
   const [activeView, setActiveView] = useState<BoardViewMode>('board');
@@ -122,9 +132,7 @@ export default function App() {
     useState<AutomationRule[]>(INITIAL_AUTOMATIONS);
   const [integrations, setIntegrations] =
     useState<IntegrationItem[]>(INITIAL_INTEGRATIONS);
-  const [notifications, setNotifications] = useState<WorkspaceNotification[]>(
-    INITIAL_NOTIFICATIONS
-  );
+  const [notifications, setNotifications] = useState<WorkspaceNotification[]>([]);
 
   const [filters, setFilters] = useState<BoardFilters>({
     search: '',
@@ -136,8 +144,17 @@ export default function App() {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [createBoardOpen, setCreateBoardOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem(TUTORIAL_DISMISSED_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
 
   // Sync theme mode with DOM, localStorage, and OS prefers-color-scheme
   useEffect(() => {
@@ -160,13 +177,13 @@ export default function App() {
 
   // Test Firestore connectivity once on boot when configured
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
+    if (!isFirebaseConfigured || autostart) return;
     testFirestoreConnection();
-  }, []);
+  }, [autostart]);
 
   // Subscribe to Firebase Auth state changes when configured
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) return;
+    if (!isFirebaseConfigured || !auth || autostart) return;
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         setFirebaseUid(fbUser.uid);
@@ -183,11 +200,11 @@ export default function App() {
             const seededWsId = await seedInitialWorkspaceIfEmpty({
               uid: fbUser.uid,
               workspaces: INITIAL_WORKSPACES,
-              boards: INITIAL_BOARDS,
+              boards: [],
               members: INITIAL_MEMBERS,
               automations: INITIAL_AUTOMATIONS,
               integrations: INITIAL_INTEGRATIONS,
-              notifications: INITIAL_NOTIFICATIONS,
+              notifications: [],
               customWorkspaceName: pendingWorkspaceNameRef.current,
             });
             pendingWorkspaceNameRef.current = undefined;
@@ -243,7 +260,6 @@ export default function App() {
       firebaseUid,
       activeWorkspaceId,
       (remoteBoards) => {
-        if (remoteBoards.length === 0) return;
         setBoards(remoteBoards);
       }
     );
@@ -272,7 +288,7 @@ export default function App() {
   }, [members]);
 
   const activeBoard = useMemo(
-    () => boards.find((b) => b.id === activeBoardId) || boards[0],
+    () => boards.find((b) => b.id === activeBoardId) || boards[0] || null,
     [boards, activeBoardId]
   );
 
@@ -284,12 +300,13 @@ export default function App() {
 
   const updateActiveBoard = useCallback(
     (updater: (prev: Board) => Board) => {
+      if (!activeBoard) return;
       dirtyBoardIdsRef.current.add(activeBoard.id);
       setBoards((prevBoards) =>
         prevBoards.map((b) => (b.id === activeBoard.id ? updater(b) : b))
       );
     },
-    [activeBoard.id]
+    [activeBoard]
   );
 
   // Flush local board mutations to Firestore (never triggered by incoming onSnapshot)
@@ -374,35 +391,48 @@ export default function App() {
         labels?: LabelId[];
       }
     ) => {
+      if (!activeBoard) return;
       const id = `card-${Date.now()}`;
-      const targetList = activeBoard.lists.find((l) => l.id === listId);
-      const isDoneList = targetList?.title.toLowerCase() === 'done';
 
-      const newCard: TaskCard = {
-        id,
-        title,
-        description: '',
-        labels: options?.labels && options.labels.length > 0 ? options.labels : ['Planning'],
-        dueDate: options?.dueDate ?? '2026-12-14',
-        completed: Boolean(isDoneList),
-        assigneeId: options?.assigneeId || members[0].id,
-        checklist: [],
-        comments: [],
-        attachments: [],
-        customFields: [],
-      };
+      updateActiveBoard((prev) => {
+        const resolvedList =
+          prev.lists.find((l) => l.id === listId) || prev.lists[0];
+        const fallbackListId = resolvedList?.id || `list-${Date.now()}`;
+        const isDoneList = resolvedList?.title.toLowerCase() === 'done';
 
-      updateActiveBoard((prev) => ({
-        ...prev,
-        cards: { ...prev.cards, [id]: newCard },
-        lists: prev.lists.map((lst) =>
-          lst.id === listId
-            ? { ...lst, cardIds: [...lst.cardIds, id] }
-            : lst
-        ),
-      }));
+        const newCard: TaskCard = {
+          id,
+          title,
+          description: '',
+          labels:
+            options?.labels && options.labels.length > 0
+              ? options.labels
+              : ['Planning'],
+          dueDate: options?.dueDate ?? '2026-12-14',
+          completed: Boolean(isDoneList),
+          assigneeId: options?.assigneeId || members[0]?.id || 'priya',
+          checklist: [],
+          comments: [],
+          attachments: [],
+          customFields: [],
+        };
+
+        const nextLists = resolvedList
+          ? prev.lists.map((lst) =>
+              lst.id === resolvedList.id
+                ? { ...lst, cardIds: [...lst.cardIds, id] }
+                : lst
+            )
+          : [{ id: fallbackListId, title: 'To Do', cardIds: [id] }];
+
+        return {
+          ...prev,
+          cards: { ...prev.cards, [id]: newCard },
+          lists: nextLists,
+        };
+      });
     },
-    [activeBoard.lists, members, updateActiveBoard]
+    [activeBoard, members, updateActiveBoard]
   );
 
   const handleAddList = useCallback(
@@ -415,6 +445,64 @@ export default function App() {
     },
     [updateActiveBoard]
   );
+
+  const handleCreateBoard = useCallback(
+    (payload: {
+      title: string;
+      visibility: Board['visibility'];
+      template: 'blank' | 'kanban';
+    }) => {
+      const now = Date.now();
+      const boardId = `board-${now}`;
+      const newBoard: Board = {
+        id: boardId,
+        title: payload.title,
+        starred: false,
+        visibility: payload.visibility,
+        lists:
+          payload.template === 'kanban'
+            ? [
+                { id: `list-${now}-1`, title: 'Backlog', cardIds: [] },
+                {
+                  id: `list-${now}-2`,
+                  title: 'In Progress',
+                  wipLimit: 4,
+                  cardIds: [],
+                },
+                { id: `list-${now}-3`, title: 'Done', cardIds: [] },
+              ]
+            : [],
+        cards: {},
+      };
+      dirtyBoardIdsRef.current.add(boardId);
+      setBoards((prev) => [...prev, newBoard]);
+      setActiveBoardId(boardId);
+      setActiveSection('boards');
+      setActiveView('board');
+      setSelectedCardId(null);
+    },
+    []
+  );
+
+  const handleAddStarterLists = useCallback(() => {
+    const now = Date.now();
+    updateActiveBoard((prev) => {
+      if (prev.lists.length > 0) return prev;
+      return {
+        ...prev,
+        lists: [
+          { id: `list-${now}-1`, title: 'Backlog', cardIds: [] },
+          {
+            id: `list-${now}-2`,
+            title: 'In Progress',
+            wipLimit: 4,
+            cardIds: [],
+          },
+          { id: `list-${now}-3`, title: 'Done', cardIds: [] },
+        ],
+      };
+    });
+  }, [updateActiveBoard]);
 
   const handleUpdateCard = useCallback(
     (cardId: string, updater: (prev: TaskCard) => TaskCard) => {
@@ -514,7 +602,7 @@ export default function App() {
   );
 
   const selectedCardInfo = useMemo(() => {
-    if (!selectedCardId) return null;
+    if (!selectedCardId || !activeBoard) return null;
     const card = activeBoard.cards[selectedCardId];
     if (!card || card.archived) return null;
     const list = activeBoard.lists.find((l) => l.cardIds.includes(selectedCardId));
@@ -583,6 +671,10 @@ export default function App() {
         setWorkspaces((prev) => [newWs, ...prev]);
         setActiveWorkspaceId(newWs.id);
       }
+      setBoards([]);
+      setActiveBoardId('');
+      setSelectedCardId(null);
+      setTutorialOpen(true);
       setAuthUser(nextUser);
     },
     []
@@ -592,6 +684,7 @@ export default function App() {
     setSelectedCardId(null);
     setCommandOpen(false);
     setQuickCreateOpen(false);
+    setCreateBoardOpen(false);
     setInviteOpen(false);
     setAutomationOpen(false);
 
@@ -610,6 +703,24 @@ export default function App() {
       // Ignore storage restrictions
     }
     setAuthUser(null);
+  }, []);
+
+  const handleDismissTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    try {
+      window.localStorage.setItem(TUTORIAL_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleOpenTutorial = useCallback(() => {
+    setTutorialOpen(true);
+    try {
+      window.localStorage.removeItem(TUTORIAL_DISMISSED_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   if (!authReady) {
@@ -640,7 +751,13 @@ export default function App() {
         themeMode={themeMode}
         onChangeTheme={setThemeMode}
         onOpenCommandPalette={() => setCommandOpen(true)}
-        onOpenQuickCreate={() => setQuickCreateOpen(true)}
+        onOpenQuickCreate={() => {
+          if (!activeBoard) {
+            setCreateBoardOpen(true);
+          } else {
+            setQuickCreateOpen(true);
+          }
+        }}
         onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
         notifications={notifications}
         membersById={membersById}
@@ -662,6 +779,7 @@ export default function App() {
         }}
         onOpenSettings={() => setActiveSection('settings')}
         onSignOut={handleSignOut}
+        hasBoards={boards.length > 0}
       />
 
       {/* Main App Body: Sidebar + Content Viewport */}
@@ -676,78 +794,108 @@ export default function App() {
           activeView={activeView}
           onSelectView={setActiveView}
           boards={boards}
-          activeBoardId={activeBoard.id}
+          activeBoardId={activeBoard?.id || ''}
           onSelectBoard={(id) => {
             setActiveBoardId(id);
             setSelectedCardId(null);
           }}
+          onOpenCreateBoard={() => setCreateBoardOpen(true)}
+          tutorialOpen={tutorialOpen}
+          onOpenTutorial={handleOpenTutorial}
           workspaceDomain="tasks.webvi.be"
         />
 
-        <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#F4F6F9] dark:bg-[#0B1120]">
+        <main className="flex-1 min-w-0 flex flex-col overflow-y-auto lg:overflow-hidden bg-[#F4F6F9] dark:bg-[#0B1120]">
           {activeSection === 'boards' && (
             <>
-              <BoardSubHeader
-                board={activeBoard}
-                members={members}
-                filters={filters}
-                onUpdateFilters={setFilters}
-                onRenameBoard={(title) =>
-                  updateActiveBoard((prev) => ({ ...prev, title }))
-                }
-                onToggleStar={() =>
-                  updateActiveBoard((prev) => ({
-                    ...prev,
-                    starred: !prev.starred,
-                  }))
-                }
-                onOpenInvite={() => setInviteOpen(true)}
-                onOpenAutomation={() => setAutomationOpen(true)}
+              <TutorialPhase
+                open={tutorialOpen}
+                boards={boards}
+                activeBoard={activeBoard}
+                onDismiss={handleDismissTutorial}
+                onComplete={handleDismissTutorial}
+                onOpenCreateBoard={() => setCreateBoardOpen(true)}
+                onAddStarterLists={handleAddStarterLists}
+                onOpenQuickCreate={() => setQuickCreateOpen(true)}
+                onSwitchView={(view) => {
+                  setActiveSection('boards');
+                  setActiveView(view);
+                }}
+                onOpenCommandPalette={() => setCommandOpen(true)}
               />
 
-              {activeView === 'board' && (
-                <KanbanBoardView
-                  board={activeBoard}
-                  filters={filters}
-                  membersById={membersById}
-                  onOpenCard={(id) => setSelectedCardId(id)}
-                  onAddCard={(listId, title) => handleAddCard(listId, title)}
-                  onAddList={handleAddList}
-                  onMoveCard={handleMoveCard}
-                  onUpdateWipLimit={(listId, wipLimit) =>
-                    updateActiveBoard((prev) => ({
-                      ...prev,
-                      lists: prev.lists.map((l) =>
-                        l.id === listId ? { ...l, wipLimit } : l
-                      ),
-                    }))
-                  }
+              {!activeBoard ? (
+                <EmptyBoardsState
+                  workspaceName={activeWorkspace.name}
+                  tutorialOpen={tutorialOpen}
+                  onOpenCreateBoard={() => setCreateBoardOpen(true)}
+                  onOpenTutorial={handleOpenTutorial}
                 />
-              )}
+              ) : (
+                <>
+                  <BoardSubHeader
+                    board={activeBoard}
+                    members={members}
+                    filters={filters}
+                    onUpdateFilters={setFilters}
+                    onRenameBoard={(title) =>
+                      updateActiveBoard((prev) => ({ ...prev, title }))
+                    }
+                    onToggleStar={() =>
+                      updateActiveBoard((prev) => ({
+                        ...prev,
+                        starred: !prev.starred,
+                      }))
+                    }
+                    onOpenInvite={() => setInviteOpen(true)}
+                    onOpenAutomation={() => setAutomationOpen(true)}
+                  />
 
-              {activeView === 'table' && (
-                <TableView
-                  board={activeBoard}
-                  filters={filters}
-                  membersById={membersById}
-                  onOpenCard={(id) => setSelectedCardId(id)}
-                  onResetFilters={() =>
-                    setFilters({
-                      search: '',
-                      label: 'all',
-                      memberId: 'all',
-                      dueFilter: 'all',
-                    })
-                  }
-                />
-              )}
+                  {activeView === 'board' && (
+                    <KanbanBoardView
+                      board={activeBoard}
+                      filters={filters}
+                      membersById={membersById}
+                      onOpenCard={(id) => setSelectedCardId(id)}
+                      onAddCard={(listId, title) => handleAddCard(listId, title)}
+                      onAddList={handleAddList}
+                      onMoveCard={handleMoveCard}
+                      onUpdateWipLimit={(listId, wipLimit) =>
+                        updateActiveBoard((prev) => ({
+                          ...prev,
+                          lists: prev.lists.map((l) =>
+                            l.id === listId ? { ...l, wipLimit } : l
+                          ),
+                        }))
+                      }
+                    />
+                  )}
 
-              {activeView === 'calendar' && (
-                <CalendarView
-                  board={activeBoard}
-                  filters={filters}
-                  onOpenCard={(id) => setSelectedCardId(id)}
-                />
+                  {activeView === 'table' && (
+                    <TableView
+                      board={activeBoard}
+                      filters={filters}
+                      membersById={membersById}
+                      onOpenCard={(id) => setSelectedCardId(id)}
+                      onResetFilters={() =>
+                        setFilters({
+                          search: '',
+                          label: 'all',
+                          memberId: 'all',
+                          dueFilter: 'all',
+                        })
+                      }
+                    />
+                  )}
+
+                  {activeView === 'calendar' && (
+                    <CalendarView
+                      board={activeBoard}
+                      filters={filters}
+                      onOpenCard={(id) => setSelectedCardId(id)}
+                    />
+                  )}
+                </>
               )}
             </>
           )}
@@ -801,7 +949,7 @@ export default function App() {
       <Footer workspaceDomain="tasks.webvi.be" />
 
       {/* Card Detail Modal */}
-      {selectedCardInfo && (
+      {selectedCardInfo && activeBoard && (
         <CardDetailModal
           card={selectedCardInfo.card}
           listId={selectedCardInfo.listId}
@@ -835,19 +983,33 @@ export default function App() {
           setActiveView(view);
         }}
         onChangeTheme={setThemeMode}
-        onOpenQuickCreate={() => setQuickCreateOpen(true)}
+        onOpenQuickCreate={() => {
+          if (!activeBoard) {
+            setCreateBoardOpen(true);
+          } else {
+            setQuickCreateOpen(true);
+          }
+        }}
+        onOpenCreateBoard={() => setCreateBoardOpen(true)}
       />
 
       {/* Quick Create Modal */}
       <QuickCreateModal
         open={quickCreateOpen}
-        lists={activeBoard.lists}
+        lists={activeBoard?.lists || []}
         members={members}
         onClose={() => setQuickCreateOpen(false)}
         onCreate={({ title, listId, assigneeId, dueDate, labels }) => {
           setActiveSection('boards');
           handleAddCard(listId, title, { assigneeId, dueDate, labels });
         }}
+      />
+
+      {/* Create Board Modal */}
+      <CreateBoardModal
+        open={createBoardOpen}
+        onClose={() => setCreateBoardOpen(false)}
+        onCreateBoard={handleCreateBoard}
       />
 
       {/* Invite Member Modal */}

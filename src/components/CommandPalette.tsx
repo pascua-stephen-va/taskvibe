@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Calendar,
   Kanban,
+  LayoutGrid,
   Moon,
   Plus,
   Search,
@@ -24,6 +25,7 @@ interface CommandPaletteProps {
   onSwitchView: (view: BoardViewMode) => void;
   onChangeTheme: (mode: ThemeMode) => void;
   onOpenQuickCreate: () => void;
+  onOpenCreateBoard: () => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
@@ -35,6 +37,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSwitchView,
   onChangeTheme,
   onOpenQuickCreate,
+  onOpenCreateBoard,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -94,14 +97,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const quickActions = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const hasBoards = boards.length > 0;
     const actions = [
       {
-        id: 'act-create',
-        label: 'Create new card',
-        hint: 'Add task to active board',
-        icon: Plus,
-        run: () => onOpenQuickCreate(),
+        id: 'act-create-board',
+        label: 'Create new board',
+        hint: 'Add a board to your workspace',
+        icon: LayoutGrid,
+        run: () => onOpenCreateBoard(),
       },
+      ...(hasBoards
+        ? [
+            {
+              id: 'act-create',
+              label: 'Create new card',
+              hint: 'Add task to active board',
+              icon: Plus,
+              run: () => onOpenQuickCreate(),
+            },
+          ]
+        : []),
       {
         id: 'act-board',
         label: 'Switch to Board View',
@@ -143,7 +158,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       (a) =>
         a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)
     );
-  }, [query, onOpenQuickCreate, onSwitchView, onChangeTheme]);
+  }, [
+    boards.length,
+    query,
+    onOpenCreateBoard,
+    onOpenQuickCreate,
+    onSwitchView,
+    onChangeTheme,
+  ]);
 
   const totalItems = cardResults.length + quickActions.length;
 

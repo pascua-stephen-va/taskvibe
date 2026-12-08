@@ -5,7 +5,7 @@ import { Avatar } from './Avatar';
 
 interface MembersViewProps {
   members: Member[];
-  activeBoard: Board;
+  activeBoard: Board | null;
   onUpdateMemberRole: (memberId: string, role: MemberRole) => void;
   onOpenInvite: () => void;
 }
@@ -17,9 +17,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onOpenInvite,
 }) => {
   const getAssignedCount = (memberId: string) =>
-    Object.values(activeBoard.cards).filter(
-      (c) => !c.archived && c.assigneeId === memberId
-    ).length;
+    activeBoard
+      ? Object.values(activeBoard.cards).filter(
+          (c) => !c.archived && c.assigneeId === memberId
+        ).length
+      : 0;
 
   return (
     <div className="flex-1 overflow-y-auto tv-scrollbar p-4 sm:p-6">
@@ -30,7 +32,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
               Workspace Members
             </h1>
             <p className="text-[13.5px] text-[#475569] dark:text-[#94A3B8] mt-1">
-              Collaborators across Product Launch Q4 and active workload on {activeBoard.title}.
+              {activeBoard
+                ? `Collaborators and active workload on ${activeBoard.title}.`
+                : 'Manage collaborators and workspace permissions.'}
             </p>
           </div>
 
@@ -66,7 +70,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       <span className="truncate">{member.email}</span>
                     </p>
                     <div className="pt-1.5 text-[12px] font-medium text-[#4F46E5] dark:text-[#818CF8] tabular-nums">
-                      {assignedCards} active cards on {activeBoard.title}
+                      {activeBoard
+                        ? `${assignedCards} active cards on ${activeBoard.title}`
+                        : 'No active boards yet'}
                     </div>
                   </div>
                 </div>

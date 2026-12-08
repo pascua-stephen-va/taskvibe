@@ -36,6 +36,7 @@ interface TopNavProps {
   onSelectNotification: (notif: WorkspaceNotification) => void;
   onOpenSettings: () => void;
   onSignOut: () => void;
+  hasBoards?: boolean;
 }
 
 const THEME_OPTIONS: { id: ThemeMode; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -60,6 +61,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onSelectNotification,
   onOpenSettings,
   onSignOut,
+  hasBoards = true,
 }) => {
   const [wsOpen, setWsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -209,12 +211,14 @@ export const TopNav: React.FC<TopNavProps> = ({
         <button
           type="button"
           onClick={onOpenQuickCreate}
-          aria-label="Quick create card"
-          title="Quick create card"
+          aria-label={hasBoards ? 'Quick create card' : 'Create new board'}
+          title={hasBoards ? 'Quick create card' : 'Create new board'}
           className="inline-flex items-center justify-center gap-1.5 h-7.5 sm:h-8 px-2 sm:px-3 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-[13px] font-medium transition-colors shadow-xs whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
-          <span className="hidden xl:inline">New Card</span>
+          <span className="hidden xl:inline">
+            {hasBoards ? 'New Card' : 'New Board'}
+          </span>
         </button>
 
         {/* Notification Bell */}

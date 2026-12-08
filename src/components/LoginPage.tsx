@@ -10,6 +10,13 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { formatFirebaseAuthError } from '../lib/firebaseConfig';
+import {
+  deriveDisplayNameFromEmail,
+  findLocalAccountByEmail,
+  registerLocalAccount,
+  validateAuthFields,
+  verifyLocalAccount,
+} from '../lib/authHelpers';
 import { ThemeMode } from '../types/kanban';
 
 interface LoginPageProps {
@@ -76,18 +83,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     e.preventDefault();
     if (isSubmitting) return;
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setErrorMessage('Please enter a valid work email address.');
+    const validation = validateAuthFields({
+      mode: authView,
+      email,
+      password,
+      workspaceName,
+    });
+
+    if (!validation.valid) {
+      setErrorMessage(validation.error);
       return;
     }
 
+    const normalizedEmail = validation.normalizedEmail;
+    setErrorMessage('');
+
     if (authView === 'forgot') {
-      setErrorMessage('');
       if (isFirebaseConfigured && auth) {
         setIsSubmitting(true);
         try {
-          await sendPasswordResetEmail(auth, trimmedEmail);
+          await sendPasswordResetEmail(auth, normalizedEmail);
           setResetSent(true);
         } catch (err) {
           setErrorMessage(formatFirebaseAuthError(err));
@@ -95,22 +110,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           setIsSubmitting(false);
         }
       } else {
+        const existing = findLocalAccountByEmail(normalizedEmail);
+        if (!existing) {
+          setErrorMessage(
+            'No account found for this email address. Create a workspace first or configure Firebase Auth.'
+          );
+          return;
+        }
         setResetSent(true);
       }
       return;
     }
-
-    if (password.length < 4) {
-      setErrorMessage('Please enter your password (at least 4 characters).');
-      return;
-    }
-
-    if (authView === 'signup' && !workspaceName.trim()) {
-      setErrorMessage('Please enter a name for your new workspace.');
-      return;
-    }
-
-    setErrorMessage('');
 
     if (isFirebaseConfigured && auth) {
       setIsSubmitting(true);
@@ -118,31 +128,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         if (authView === 'signup') {
           const cred = await createUserWithEmailAndPassword(
             auth,
-            trimmedEmail,
+            normalizedEmail,
             password
           );
-          const derivedName = trimmedEmail
-            .split('@')[0]
-            .replace(/[._-]+/g, ' ')
-            .replace(/\b\w/g, (c) => c.toUpperCase());
+          const derivedName = deriveDisplayNameFromEmail(normalizedEmail);
           try {
             await updateProfile(cred.user, { displayName: derivedName });
           } catch {
             // Non-blocking profile update
           }
           onLoginSuccess({
-            email: cred.user.email || trimmedEmail,
+            email: cred.user.email || normalizedEmail,
             name: derivedName,
             workspaceName: workspaceName.trim(),
           });
         } else {
           const cred = await signInWithEmailAndPassword(
             auth,
-            trimmedEmail,
+            normalizedEmail,
             password
           );
           onLoginSuccess({
-            email: cred.user.email || trimmedEmail,
+            email: cred.user.email || normalizedEmail,
             name: cred.user.displayName || undefined,
           });
         }
@@ -154,9 +161,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
+    if (authView === 'signup') {
+      const registration = registerLocalAccount({
+        email: normalizedEmail,
+        password,
+        workspaceName: workspaceName.trim(),
+      });
+      if (!registration.ok || !registration.account) {
+        setErrorMessage(registration.error || 'Could not create workspace account.');
+        return;
+      }
+      onLoginSuccess({
+        email: registration.account.email,
+        name: registration.account.name,
+        workspaceName: registration.account.workspaceName,
+      });
+      return;
+    }
+
+    const verification = verifyLocalAccount(normalizedEmail, password);
+    if (!verification.ok || !verification.account) {
+      setErrorMessage(
+        verification.error || 'Invalid email address or password.'
+      );
+      return;
+    }
+
     onLoginSuccess({
-      email: trimmedEmail,
-      workspaceName: authView === 'signup' ? workspaceName.trim() : undefined,
+      email: verification.account.email,
+      name: verification.account.name,
     });
   };
 
@@ -168,8 +201,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setIsSubmitting(true);
       try {
         const cred = await signInWithPopup(auth, googleProvider);
+        if (!cred.user.email) {
+          setErrorMessage(
+            'Google account did not return a verified email address.'
+          );
+          return;
+        }
         onLoginSuccess({
-          email: cred.user.email || '',
+          email: cred.user.email,
           name: cred.user.displayName || undefined,
         });
       } catch (err) {
@@ -180,10 +219,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    onLoginSuccess({
-      email: 'priya.nair@webvi.be',
-      name: 'Priya Nair',
-    });
+    setErrorMessage(
+      'Google Sign-In requires Firebase configuration. Add your VITE_FIREBASE_* keys to enable Google login, or create an account with email below.'
+    );
   };
 
   return (
@@ -393,8 +431,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
+                    placeholder="At least 6 characters"
                     autoComplete={authView === 'signup' ? 'new-password' : 'current-password'}
+                    minLength={6}
                     required
                     className="w-full pl-3 pr-10 py-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#161F30] border border-[#E2E8F0] dark:border-[#273549] text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#475569]/70 dark:placeholder:text-[#94A3B8]/70 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#4F46E5] dark:focus:ring-[#818CF8]"
                   />
@@ -411,6 +450,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     )}
                   </button>
                 </div>
+                {authView === 'signup' && (
+                  <p className="text-[11.5px] text-[#475569] dark:text-[#94A3B8]">
+                    Use at least 6 characters for your workspace password.
+                  </p>
+                )}
               </div>
             )}
 

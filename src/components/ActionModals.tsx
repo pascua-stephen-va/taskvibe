@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Plus, UserPlus, X, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Kanban, Plus, UserPlus, X, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AutomationRule,
+  Board,
   KanbanList,
   LabelId,
   Member,
@@ -37,6 +38,18 @@ export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
   const [dueDate, setDueDate] = useState('2026-12-12');
   const [selectedLabels, setSelectedLabels] = useState<LabelId[]>(['Planning']);
 
+  useEffect(() => {
+    if (!open) return;
+    if (lists.length > 0 && !lists.some((l) => l.id === listId)) {
+      setListId(lists[0].id);
+    } else if (lists.length === 0 && listId !== '') {
+      setListId('');
+    }
+    if (members.length > 0 && !members.some((m) => m.id === assigneeId)) {
+      setAssigneeId(members[0].id);
+    }
+  }, [open, lists, listId, members, assigneeId]);
+
   const toggleLabel = (lbl: LabelId) => {
     setSelectedLabels((prev) =>
       prev.includes(lbl) ? prev.filter((l) => l !== lbl) : [...prev, lbl]
@@ -48,8 +61,8 @@ export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
     if (!title.trim()) return;
     onCreate({
       title: title.trim(),
-      listId: listId || lists[0]?.id,
-      assigneeId: assigneeId || members[0]?.id,
+      listId: listId || lists[0]?.id || '',
+      assigneeId: assigneeId || members[0]?.id || '',
       dueDate,
       labels: selectedLabels,
     });
@@ -127,11 +140,15 @@ export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
                     onChange={(e) => setListId(e.target.value)}
                     className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-2.5 py-2 text-[13px] text-[#0F172A] dark:text-[#F1F5F9]"
                   >
-                    {lists.map((lst) => (
-                      <option key={lst.id} value={lst.id}>
-                        {lst.title}
-                      </option>
-                    ))}
+                    {lists.length === 0 ? (
+                      <option value="">To Do (auto-created)</option>
+                    ) : (
+                      lists.map((lst) => (
+                        <option key={lst.id} value={lst.id}>
+                          {lst.title}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -460,3 +477,182 @@ export const AutomationModal: React.FC<AutomationModalProps> = ({
     </AnimatePresence>
   );
 };
+
+interface CreateBoardModalProps {
+  open: boolean;
+  onClose: () => void;
+  onCreateBoard: (payload: {
+    title: string;
+    visibility: Board['visibility'];
+    template: 'blank' | 'kanban';
+  }) => void;
+}
+
+export const CreateBoardModal: React.FC<CreateBoardModalProps> = ({
+  open,
+  onClose,
+  onCreateBoard,
+}) => {
+  const [title, setTitle] = useState('');
+  const [visibility, setVisibility] = useState<Board['visibility']>('Team Visible');
+  const [template, setTemplate] = useState<'blank' | 'kanban'>('kanban');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    onCreateBoard({
+      title: trimmed,
+      visibility,
+      template,
+    });
+    setTitle('');
+    setVisibility('Team Visible');
+    setTemplate('kanban');
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create new board"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            className="relative w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#273549] shadow-2xl p-5 z-10"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Kanban className="w-4.5 h-4.5 text-[#4F46E5] dark:text-[#818CF8]" />
+                <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-[#F1F5F9]">
+                  Create New Board
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close create board modal"
+                className="p-1.5 rounded-lg text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="cb-title"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Board Title
+                </label>
+                <input
+                  id="cb-title"
+                  type="text"
+                  autoFocus
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Sprint 01 Roadmap"
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9] outline-none focus:border-[#4F46E5]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="cb-visibility"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Visibility
+                </label>
+                <select
+                  id="cb-visibility"
+                  value={visibility}
+                  onChange={(e) =>
+                    setVisibility(e.target.value as Board['visibility'])
+                  }
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13px] text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  <option value="Team Visible">Team Visible</option>
+                  <option value="Workspace">Workspace</option>
+                  <option value="Private">Private</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]">
+                  Starting Lists
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTemplate('kanban')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      template === 'kanban'
+                        ? 'bg-indigo-50/80 dark:bg-indigo-500/15 border-[#4F46E5] dark:border-[#818CF8]'
+                        : 'bg-[#F4F6F9] dark:bg-[#0B1120] border-[#E2E8F0] dark:border-[#273549]'
+                    }`}
+                  >
+                    <div className="text-[12.5px] font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                      Starter Columns
+                    </div>
+                    <div className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                      Backlog, In Progress, Done
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTemplate('blank')}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      template === 'blank'
+                        ? 'bg-indigo-50/80 dark:bg-indigo-500/15 border-[#4F46E5] dark:border-[#818CF8]'
+                        : 'bg-[#F4F6F9] dark:bg-[#0B1120] border-[#E2E8F0] dark:border-[#273549]'
+                    }`}
+                  >
+                    <div className="text-[12.5px] font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                      Empty Board
+                    </div>
+                    <div className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                      Build lists from scratch
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[13px] font-medium"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Board</span>
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
