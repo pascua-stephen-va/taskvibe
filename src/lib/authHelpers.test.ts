@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {
   isValidEmailAddress,
   registerAccountInList,
+  removeAccountFromList,
   validateAuthFields,
   verifyAccountInList,
 } from './authHelpers';
 
 test('isValidEmailAddress enforces valid domain and format', () => {
-  assert.equal(isValidEmailAddress('priya@webvi.be'), true);
+  assert.equal(isValidEmailAddress('name@company.com'), true);
   assert.equal(isValidEmailAddress('  user.name+tag@company.co.uk  '), true);
   assert.equal(isValidEmailAddress('notanemail'), false);
   assert.equal(isValidEmailAddress('user@localhost'), false);
@@ -26,14 +27,14 @@ test('validateAuthFields checks email, password length, and workspace name', () 
 
   const shortPass = validateAuthFields({
     mode: 'signin',
-    email: 'priya@webvi.be',
+    email: 'name@company.com',
     password: '12345',
   });
   assert.equal(shortPass.valid, false);
 
   const missingWs = validateAuthFields({
     mode: 'signup',
-    email: 'priya@webvi.be',
+    email: 'name@company.com',
     password: 'password123',
     workspaceName: ' ',
   });
@@ -41,18 +42,18 @@ test('validateAuthFields checks email, password length, and workspace name', () 
 
   const validSignin = validateAuthFields({
     mode: 'signin',
-    email: ' Priya@WebVi.be ',
+    email: ' Name@Company.com ',
     password: 'password123',
   });
   assert.equal(validSignin.valid, true);
-  assert.equal(validSignin.normalizedEmail, 'priya@webvi.be');
+  assert.equal(validSignin.normalizedEmail, 'name@company.com');
 });
 
-test('registerAccountInList and verifyAccountInList validate credentials strictly', () => {
+test('registerAccountInList, verifyAccountInList, and removeAccountFromList manage accounts strictly', () => {
   const reg1 = registerAccountInList([], {
     email: 'Alex@Company.com',
     password: 'strongPassword1',
-    workspaceName: 'Alpha Launch',
+    workspaceName: 'Alpha Workspace',
   });
   assert.equal(reg1.ok, true);
   assert.equal(reg1.nextAccounts.length, 1);
@@ -84,5 +85,16 @@ test('registerAccountInList and verifyAccountInList validate credentials strictl
     'strongPassword1'
   );
   assert.equal(validLogin.ok, true);
-  assert.equal(validLogin.account?.workspaceName, 'Alpha Launch');
+  assert.equal(validLogin.account?.workspaceName, 'Alpha Workspace');
+
+  const reg2 = registerAccountInList(reg1.nextAccounts, {
+    email: 'sam@company.com',
+    password: 'secondPassword2',
+    workspaceName: 'Sam Studio',
+  });
+  assert.equal(reg2.nextAccounts.length, 2);
+
+  const afterDelete = removeAccountFromList(reg2.nextAccounts, 'ALEX@company.com');
+  assert.equal(afterDelete.length, 1);
+  assert.equal(afterDelete[0].email, 'sam@company.com');
 });

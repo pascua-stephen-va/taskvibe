@@ -190,6 +190,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     onLoginSuccess({
       email: verification.account.email,
       name: verification.account.name,
+      workspaceName: verification.account.workspaceName,
     });
   };
 
@@ -381,7 +382,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   type="text"
                   value={workspaceName}
                   onChange={(e) => setWorkspaceName(e.target.value)}
-                  placeholder="Product Launch Q4"
+                  placeholder="Enter workspace name"
                   className="w-full px-3 py-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#161F30] border border-[#E2E8F0] dark:border-[#273549] text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#475569]/70 dark:placeholder:text-[#94A3B8]/70 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#4F46E5] dark:focus:ring-[#818CF8]"
                 />
               </label>
@@ -395,7 +396,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="priya@webvi.be"
+                placeholder="name@company.com"
                 autoComplete="email"
                 required
                 className="w-full px-3 py-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#161F30] border border-[#E2E8F0] dark:border-[#273549] text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#475569]/70 dark:placeholder:text-[#94A3B8]/70 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#4F46E5] dark:focus:ring-[#818CF8]"

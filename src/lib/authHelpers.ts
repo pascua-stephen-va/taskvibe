@@ -254,3 +254,18 @@ export function findLocalAccountByEmail(email: string): LocalAccountRecord | nul
     ) || null
   );
 }
+
+export function removeAccountFromList(
+  accounts: LocalAccountRecord[],
+  email: string
+): LocalAccountRecord[] {
+  const normalizedEmail = normalizeEmail(email);
+  return accounts.filter(
+    (acc) => normalizeEmail(acc.email) !== normalizedEmail
+  );
+}
+
+export function deleteLocalAccount(email: string): void {
+  const current = loadLocalAccounts();
+  saveLocalAccounts(removeAccountFromList(current, email));
+}

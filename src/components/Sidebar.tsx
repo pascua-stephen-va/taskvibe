@@ -23,11 +23,13 @@ interface SidebarProps {
   onCloseMobile: () => void;
   activeSection: WorkspaceSection;
   onSelectSection: (section: WorkspaceSection) => void;
+  onGoHome: () => void;
   activeView: BoardViewMode;
   onSelectView: (view: BoardViewMode) => void;
   boards: Board[];
+  starredItems: { workspaceId: string; board: Board }[];
   activeBoardId: string;
-  onSelectBoard: (boardId: string) => void;
+  onSelectBoard: (boardId: string, workspaceId?: string) => void;
   onOpenCreateBoard: () => void;
   tutorialOpen: boolean;
   onOpenTutorial: () => void;
@@ -61,9 +63,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   activeSection,
   onSelectSection,
+  onGoHome,
   activeView,
   onSelectView,
   boards,
+  starredItems,
   activeBoardId,
   onSelectBoard,
   onOpenCreateBoard,
@@ -71,7 +75,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenTutorial,
   workspaceDomain,
 }) => {
-  const starredBoards = boards.filter((b) => b.starred);
 
   const renderContent = (isMobileDrawer: boolean) => {
     const isCompact = !isMobileDrawer && collapsed;
@@ -124,7 +127,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    onSelectSection(item.id);
+                    if (item.id === 'boards') {
+                      onGoHome();
+                    } else {
+                      onSelectSection(item.id);
+                    }
                     if (isMobileDrawer) onCloseMobile();
                   }}
                   title={isCompact ? item.label : undefined}
@@ -159,7 +166,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
 
           {/* Starred Boards */}
-          {!isCompact && starredBoards.length > 0 && (
+          {!isCompact && starredItems.length > 0 && (
             <div className="space-y-1.5">
               <div className="px-2.5 flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
@@ -167,15 +174,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               <div className="space-y-0.5">
-                {starredBoards.map((board) => {
+                {starredItems.map(({ workspaceId, board }) => {
                   const isActiveBoard =
                     activeSection === 'boards' && board.id === activeBoardId;
                   return (
                     <button
-                      key={`starred-${board.id}`}
+                      key={`starred-${workspaceId}-${board.id}`}
                       type="button"
                       onClick={() => {
-                        onSelectBoard(board.id);
+                        onSelectBoard(board.id, workspaceId);
                         onSelectSection('boards');
                         if (isMobileDrawer) onCloseMobile();
                       }}
@@ -258,58 +265,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {/* Views Switcher */}
-          <div className="space-y-1.5">
-            {!isCompact && (
-              <div className="px-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
-                  Views
-                </span>
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {VIEW_ITEMS.map((view) => {
-                const Icon = view.icon;
-                const isActive =
-                  activeSection === 'boards' && activeView === view.id;
-                return (
-                  <button
-                    key={view.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectSection('boards');
-                      onSelectView(view.id);
-                      if (isMobileDrawer) onCloseMobile();
-                    }}
-                    title={isCompact ? view.label : undefined}
-                    className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap z-10 ${
-                      isActive
-                        ? 'text-[#0F172A] dark:text-[#F1F5F9]'
-                        : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9]'
-                    } ${isCompact ? 'justify-center' : ''}`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId={
-                          isMobileDrawer
-                            ? 'sidebar-view-pill-mobile'
-                            : 'sidebar-view-pill-desktop'
-                        }
-                        transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#161F30] border border-[#E2E8F0] dark:border-[#273549] shadow-2xs -z-10"
+          {/* Views Switcher (shown when a board is open) */}
+          {Boolean(activeBoardId) && (
+            <div className="space-y-1.5">
+              {!isCompact && (
+                <div className="px-2.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
+                    Views
+                  </span>
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {VIEW_ITEMS.map((view) => {
+                  const Icon = view.icon;
+                  const isActive =
+                    activeSection === 'boards' &&
+                    Boolean(activeBoardId) &&
+                    activeView === view.id;
+                  return (
+                    <button
+                      key={view.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectSection('boards');
+                        onSelectView(view.id);
+                        if (isMobileDrawer) onCloseMobile();
+                      }}
+                      title={isCompact ? view.label : undefined}
+                      className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap z-10 ${
+                        isActive
+                          ? 'text-[#0F172A] dark:text-[#F1F5F9]'
+                          : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9]'
+                      } ${isCompact ? 'justify-center' : ''}`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId={
+                            isMobileDrawer
+                              ? 'sidebar-view-pill-mobile'
+                              : 'sidebar-view-pill-desktop'
+                          }
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-lg bg-white dark:bg-[#161F30] border border-[#E2E8F0] dark:border-[#273549] shadow-2xs -z-10"
+                        />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-[#4F46E5] dark:text-[#818CF8]' : ''
+                        }`}
                       />
-                    )}
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-[#4F46E5] dark:text-[#818CF8]' : ''
-                      }`}
-                    />
-                    {!isCompact && <span>{view.label}</span>}
-                  </button>
-                );
-              })}
+                      {!isCompact && <span>{view.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Bottom Workspace Badge */}

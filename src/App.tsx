@@ -1,11 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
+import {
+  deleteUser,
+  EmailAuthProvider,
+  onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
 import {
   auth,
+  googleProvider,
   isFirebaseConfigured,
   testFirestoreConnection,
 } from './lib/firebase';
 import {
+  deleteAllUserFirestoreData,
+  deleteWorkspaceDoc,
   ensureUserProfile,
   saveBoardDoc,
   saveWorkspaceDoc,
@@ -13,6 +23,8 @@ import {
   subscribeToBoards,
   subscribeToWorkspaces,
 } from './lib/firestoreSync';
+import { deleteLocalAccount } from './lib/authHelpers';
+import { formatFirebaseAuthError } from './lib/firebaseConfig';
 import {
   AutomationRule,
   Board,
@@ -31,7 +43,6 @@ import {
 import {
   INITIAL_AUTOMATIONS,
   INITIAL_INTEGRATIONS,
-  INITIAL_MEMBERS,
   INITIAL_WORKSPACES,
 } from './data/seedData';
 import {
@@ -42,6 +53,7 @@ import {
 import { moveCardInBoard } from './utils/boardLogic';
 import { TopNav } from './components/TopNav';
 import { Sidebar } from './components/Sidebar';
+import { BoardsHomeView } from './components/BoardsHomeView';
 import { BoardSubHeader } from './components/BoardSubHeader';
 import { KanbanBoardView } from './components/KanbanBoardView';
 import { TableView } from './components/TableView';
@@ -53,12 +65,15 @@ import { CommandPalette } from './components/CommandPalette';
 import {
   AutomationModal,
   CreateBoardModal,
+  DeleteAccountModal,
+  DeleteWorkspaceModal,
   InviteMemberModal,
   QuickCreateModal,
+  WorkspaceModal,
 } from './components/ActionModals';
 import { Footer } from './components/Footer';
 import { LoginPage } from './components/LoginPage';
-import { EmptyBoardsState, TutorialPhase } from './components/TutorialPhase';
+import { TutorialPhase } from './components/TutorialPhase';
 
 const AUTH_STORAGE_KEY = 'taskvibe-auth-user';
 const TUTORIAL_DISMISSED_KEY = 'taskvibe-tutorial-dismissed';
@@ -83,7 +98,7 @@ function getInitialAuthUser(): AuthUser | null {
   if (typeof window === 'undefined') return null;
   try {
     if (isAutostartMode()) {
-      return { email: 'priya.nair@webvi.be', name: 'Priya Nair' };
+      return { email: 'owner@tasks.webvi.be', name: 'Workspace Owner' };
     }
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
@@ -95,6 +110,15 @@ function getInitialAuthUser(): AuthUser | null {
   } catch {
     return null;
   }
+}
+
+function slugifyWorkspace(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'workspace'
+  );
 }
 
 export default function App() {
@@ -109,16 +133,20 @@ export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     getSavedThemeMode()
   );
-  const dirtyBoardIdsRef = useRef<Set<string>>(new Set());
-  const dirtyWorkspaceRef = useRef<boolean>(false);
+
+  // Maps boardId -> workspaceId for pending Firestore board writes
+  const dirtyBoardTargetRef = useRef<Map<string, string>>(new Map());
+  const dirtyWorkspaceIdsRef = useRef<Set<string>>(new Set());
   const pendingWorkspaceNameRef = useRef<string | undefined>(undefined);
   const seededUidRef = useRef<string | null>(null);
+
   const [workspaces, setWorkspaces] =
     useState<WorkspaceConfig[]>(INITIAL_WORKSPACES);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(
     INITIAL_WORKSPACES[0].id
   );
-  const [boards, setBoards] = useState<Board[]>([]);
+  const [workspaceFilterId, setWorkspaceFilterId] = useState<string | 'all'>('all');
+  const [boardsByWorkspace, setBoardsByWorkspace] = useState<Record<string, Board[]>>({});
   const [activeBoardId, setActiveBoardId] = useState<string>('');
   const [activeSection, setActiveSection] =
     useState<WorkspaceSection>('boards');
@@ -127,7 +155,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  const [members, setMembers] = useState<Member[]>(INITIAL_MEMBERS);
+  const [members, setMembers] = useState<Member[]>([]);
   const [automations, setAutomations] =
     useState<AutomationRule[]>(INITIAL_AUTOMATIONS);
   const [integrations, setIntegrations] =
@@ -145,14 +173,27 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [createBoardOpen, setCreateBoardOpen] = useState(false);
+  const [createBoardWorkspaceId, setCreateBoardWorkspaceId] = useState<string>('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
+
+  // Workspace modal & delete confirmation state
+  const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
+  const [editingWorkspace, setEditingWorkspace] = useState<WorkspaceConfig | null>(null);
+  const [deletingWorkspace, setDeletingWorkspace] = useState<WorkspaceConfig | null>(null);
+
+  // Account deletion modal state
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteNeedsReauth, setDeleteNeedsReauth] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
+
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
+    if (typeof window === 'undefined') return false;
     try {
       return window.localStorage.getItem(TUTORIAL_DISMISSED_KEY) !== '1';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -201,7 +242,7 @@ export default function App() {
               uid: fbUser.uid,
               workspaces: INITIAL_WORKSPACES,
               boards: [],
-              members: INITIAL_MEMBERS,
+              members: [],
               automations: INITIAL_AUTOMATIONS,
               integrations: INITIAL_INTEGRATIONS,
               notifications: [],
@@ -219,24 +260,29 @@ export default function App() {
         seededUidRef.current = null;
         setFirebaseUid(null);
         setAuthUser(null);
+        setBoardsByWorkspace({});
+        setActiveBoardId('');
+        setMembers([]);
+        setNotifications([]);
       }
       setAuthReady(true);
     });
     return () => unsubscribe();
-  }, []);
+  }, [autostart]);
 
   // Subscribe to Cloud Firestore workspaces when authenticated
   useEffect(() => {
     if (!isFirebaseConfigured || !authReady || !firebaseUid) return;
     const unsubscribe = subscribeToWorkspaces(firebaseUid, (records) => {
-      if (records.length === 0) return;
+      if (records.length === 0) {
+        setWorkspaces([]);
+        return;
+      }
       setWorkspaces(records.map((r) => r.config));
       const activeRecord =
         records.find((r) => r.config.id === activeWorkspaceId) || records[0];
       if (activeRecord) {
-        if (Array.isArray(activeRecord.members) && activeRecord.members.length > 0) {
-          setMembers(activeRecord.members);
-        }
+        setMembers(Array.isArray(activeRecord.members) ? activeRecord.members : []);
         if (Array.isArray(activeRecord.automations)) {
           setAutomations(activeRecord.automations);
         }
@@ -251,20 +297,23 @@ export default function App() {
     return () => unsubscribe();
   }, [authReady, firebaseUid, activeWorkspaceId]);
 
-  // Subscribe to Cloud Firestore boards for the active workspace
+  // Subscribe to Cloud Firestore boards for all user workspaces
   useEffect(() => {
-    if (!isFirebaseConfigured || !authReady || !firebaseUid || !activeWorkspaceId) {
+    if (!isFirebaseConfigured || !authReady || !firebaseUid || workspaces.length === 0) {
       return;
     }
-    const unsubscribe = subscribeToBoards(
-      firebaseUid,
-      activeWorkspaceId,
-      (remoteBoards) => {
-        setBoards(remoteBoards);
-      }
+    const unsubscribes = workspaces.map((ws) =>
+      subscribeToBoards(firebaseUid, ws.id, (remoteBoards) => {
+        setBoardsByWorkspace((prev) => ({
+          ...prev,
+          [ws.id]: remoteBoards,
+        }));
+      })
     );
-    return () => unsubscribe();
-  }, [authReady, firebaseUid, activeWorkspaceId]);
+    return () => {
+      unsubscribes.forEach((unsub) => unsub());
+    };
+  }, [authReady, firebaseUid, workspaces]);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
@@ -287,46 +336,73 @@ export default function App() {
     return map;
   }, [members]);
 
-  const activeBoard = useMemo(
-    () => boards.find((b) => b.id === activeBoardId) || boards[0] || null,
-    [boards, activeBoardId]
-  );
-
   const activeWorkspace = useMemo(
     () =>
-      workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0],
+      workspaces.find((w) => w.id === activeWorkspaceId) ||
+      workspaces[0] ||
+      INITIAL_WORKSPACES[0],
     [workspaces, activeWorkspaceId]
+  );
+
+  const boards = useMemo(
+    () => boardsByWorkspace[activeWorkspace.id] || [],
+    [boardsByWorkspace, activeWorkspace.id]
+  );
+
+  const allBoards = useMemo(
+    () => workspaces.flatMap((ws) => boardsByWorkspace[ws.id] || []),
+    [workspaces, boardsByWorkspace]
+  );
+
+  const starredItems = useMemo(
+    () =>
+      workspaces
+        .filter((w) => !w.archived)
+        .flatMap((ws) =>
+          (boardsByWorkspace[ws.id] || [])
+            .filter((b) => b.starred)
+            .map((board) => ({ workspaceId: ws.id, board }))
+        ),
+    [workspaces, boardsByWorkspace]
+  );
+
+  const activeBoard = useMemo(
+    () => boards.find((b) => b.id === activeBoardId) || null,
+    [boards, activeBoardId]
   );
 
   const updateActiveBoard = useCallback(
     (updater: (prev: Board) => Board) => {
       if (!activeBoard) return;
-      dirtyBoardIdsRef.current.add(activeBoard.id);
-      setBoards((prevBoards) =>
-        prevBoards.map((b) => (b.id === activeBoard.id ? updater(b) : b))
-      );
+      const wsId = activeWorkspace.id;
+      dirtyBoardTargetRef.current.set(activeBoard.id, wsId);
+      setBoardsByWorkspace((prev) => ({
+        ...prev,
+        [wsId]: (prev[wsId] || []).map((b) =>
+          b.id === activeBoard.id ? updater(b) : b
+        ),
+      }));
     },
-    [activeBoard]
+    [activeBoard, activeWorkspace.id]
   );
 
-  // Flush local board mutations to Firestore (never triggered by incoming onSnapshot)
+  // Flush local board mutations to Firestore
   useEffect(() => {
     if (
       !isFirebaseConfigured ||
       !firebaseUid ||
-      !activeWorkspaceId ||
-      dirtyBoardIdsRef.current.size === 0
+      dirtyBoardTargetRef.current.size === 0
     ) {
       return;
     }
-    const idsToSave = Array.from(dirtyBoardIdsRef.current);
-    dirtyBoardIdsRef.current.clear();
+    const entries = Array.from(dirtyBoardTargetRef.current.entries());
+    dirtyBoardTargetRef.current.clear();
 
     const timer = window.setTimeout(() => {
-      idsToSave.forEach((boardId) => {
-        const board = boards.find((b) => b.id === boardId);
+      entries.forEach(([boardId, wsId]) => {
+        const board = (boardsByWorkspace[wsId] || []).find((b) => b.id === boardId);
         if (board) {
-          saveBoardDoc(firebaseUid, activeWorkspaceId, board).catch((err) =>
+          saveBoardDoc(firebaseUid, wsId, board).catch((err) =>
             console.error('Failed to sync board:', err)
           );
         }
@@ -334,38 +410,49 @@ export default function App() {
     }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [boards, firebaseUid, activeWorkspaceId]);
+  }, [boardsByWorkspace, firebaseUid]);
 
-  // Flush workspace-level mutations (settings, members, automations, integrations, notifications)
+  // Flush workspace-level mutations to Firestore
   useEffect(() => {
     if (
       !isFirebaseConfigured ||
       !firebaseUid ||
-      !dirtyWorkspaceRef.current
+      dirtyWorkspaceIdsRef.current.size === 0
     ) {
       return;
     }
-    dirtyWorkspaceRef.current = false;
+    const ids = Array.from(dirtyWorkspaceIdsRef.current);
+    dirtyWorkspaceIdsRef.current.clear();
 
     const timer = window.setTimeout(() => {
-      saveWorkspaceDoc(firebaseUid, {
-        config: activeWorkspace,
-        members,
-        automations,
-        integrations,
-        notifications,
-      }).catch((err) => console.error('Failed to sync workspace:', err));
+      ids.forEach((wsId) => {
+        const target = workspaces.find((w) => w.id === wsId);
+        if (!target) return;
+        saveWorkspaceDoc(firebaseUid, {
+          config: target,
+          members,
+          automations,
+          integrations,
+          notifications,
+        }).catch((err) => console.error('Failed to sync workspace:', err));
+      });
     }, 350);
 
     return () => window.clearTimeout(timer);
   }, [
-    activeWorkspace,
+    workspaces,
     members,
     automations,
     integrations,
     notifications,
     firebaseUid,
   ]);
+
+  const handleGoHome = useCallback(() => {
+    setActiveSection('boards');
+    setActiveBoardId('');
+    setSelectedCardId(null);
+  }, []);
 
   const handleMoveCard = useCallback(
     (
@@ -410,7 +497,7 @@ export default function App() {
               : ['Planning'],
           dueDate: options?.dueDate ?? '2026-12-14',
           completed: Boolean(isDoneList),
-          assigneeId: options?.assigneeId || members[0]?.id || 'priya',
+          assigneeId: options?.assigneeId || '',
           checklist: [],
           comments: [],
           attachments: [],
@@ -432,7 +519,7 @@ export default function App() {
         };
       });
     },
-    [activeBoard, members, updateActiveBoard]
+    [activeBoard, updateActiveBoard]
   );
 
   const handleAddList = useCallback(
@@ -446,6 +533,14 @@ export default function App() {
     [updateActiveBoard]
   );
 
+  const handleOpenCreateBoardForWorkspace = useCallback(
+    (workspaceId?: string) => {
+      setCreateBoardWorkspaceId(workspaceId || activeWorkspace.id);
+      setCreateBoardOpen(true);
+    },
+    [activeWorkspace.id]
+  );
+
   const handleCreateBoard = useCallback(
     (payload: {
       title: string;
@@ -453,6 +548,7 @@ export default function App() {
       template: 'blank' | 'kanban';
     }) => {
       const now = Date.now();
+      const targetWsId = createBoardWorkspaceId || activeWorkspace.id;
       const boardId = `board-${now}`;
       const newBoard: Board = {
         id: boardId,
@@ -474,14 +570,94 @@ export default function App() {
             : [],
         cards: {},
       };
-      dirtyBoardIdsRef.current.add(boardId);
-      setBoards((prev) => [...prev, newBoard]);
+      dirtyBoardTargetRef.current.set(boardId, targetWsId);
+      setBoardsByWorkspace((prev) => ({
+        ...prev,
+        [targetWsId]: [...(prev[targetWsId] || []), newBoard],
+      }));
+      setActiveWorkspaceId(targetWsId);
       setActiveBoardId(boardId);
       setActiveSection('boards');
       setActiveView('board');
       setSelectedCardId(null);
     },
-    []
+    [createBoardWorkspaceId, activeWorkspace.id]
+  );
+
+  const handleToggleStarBoard = useCallback((workspaceId: string, boardId: string) => {
+    dirtyBoardTargetRef.current.set(boardId, workspaceId);
+    setBoardsByWorkspace((prev) => ({
+      ...prev,
+      [workspaceId]: (prev[workspaceId] || []).map((b) =>
+        b.id === boardId ? { ...b, starred: !b.starred } : b
+      ),
+    }));
+  }, []);
+
+  const handleSaveWorkspaceModal = useCallback(
+    (payload: {
+      name: string;
+      defaultVisibility: WorkspaceConfig['defaultVisibility'];
+    }) => {
+      const slug = slugifyWorkspace(payload.name);
+      if (editingWorkspace) {
+        const updated: WorkspaceConfig = {
+          ...editingWorkspace,
+          name: payload.name,
+          slug,
+          url: `tasks.webvi.be/${slug}`,
+          defaultVisibility: payload.defaultVisibility,
+        };
+        dirtyWorkspaceIdsRef.current.add(updated.id);
+        setWorkspaces((prev) =>
+          prev.map((w) => (w.id === updated.id ? updated : w))
+        );
+      } else {
+        const newWs: WorkspaceConfig = {
+          id: `ws-${Date.now()}`,
+          name: payload.name,
+          slug,
+          url: `tasks.webvi.be/${slug}`,
+          defaultVisibility: payload.defaultVisibility,
+          archived: false,
+        };
+        dirtyWorkspaceIdsRef.current.add(newWs.id);
+        setWorkspaces((prev) => [...prev, newWs]);
+        setBoardsByWorkspace((prev) => ({ ...prev, [newWs.id]: [] }));
+        if (!activeWorkspaceId) {
+          setActiveWorkspaceId(newWs.id);
+        }
+      }
+      setEditingWorkspace(null);
+    },
+    [editingWorkspace, activeWorkspaceId]
+  );
+
+  const handleConfirmDeleteWorkspace = useCallback(
+    async (workspaceId: string) => {
+      const remaining = workspaces.filter((w) => w.id !== workspaceId);
+      setWorkspaces(remaining);
+      setBoardsByWorkspace((prev) => {
+        const next = { ...prev };
+        delete next[workspaceId];
+        return next;
+      });
+      if (activeWorkspaceId === workspaceId) {
+        setActiveWorkspaceId(remaining[0]?.id || '');
+        setActiveBoardId('');
+      }
+      if (workspaceFilterId === workspaceId) {
+        setWorkspaceFilterId('all');
+      }
+      if (isFirebaseConfigured && firebaseUid) {
+        try {
+          await deleteWorkspaceDoc(firebaseUid, workspaceId);
+        } catch (err) {
+          console.error('Failed to delete workspace in Firestore:', err);
+        }
+      }
+    },
+    [workspaces, activeWorkspaceId, workspaceFilterId, firebaseUid]
   );
 
   const handleAddStarterLists = useCallback(() => {
@@ -585,20 +761,28 @@ export default function App() {
         avatarUrl: '',
         initials,
       };
-      dirtyWorkspaceRef.current = true;
+      dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
       setMembers((prev) => [...prev, newMember]);
     },
-    []
+    [activeWorkspace.id]
   );
 
   const handleUpdateMemberRole = useCallback(
     (memberId: string, accessRole: MemberRole) => {
-      dirtyWorkspaceRef.current = true;
+      dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
       setMembers((prev) =>
         prev.map((m) => (m.id === memberId ? { ...m, accessRole } : m))
       );
     },
-    []
+    [activeWorkspace.id]
+  );
+
+  const handleRemoveMember = useCallback(
+    (memberId: string) => {
+      dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
+      setMembers((prev) => prev.filter((m) => m.id !== memberId));
+    },
+    [activeWorkspace.id]
   );
 
   const selectedCardInfo = useMemo(() => {
@@ -613,8 +797,18 @@ export default function App() {
     };
   }, [selectedCardId, activeBoard]);
 
-  const activeUserMember = useMemo(() => {
-    if (!authUser) return members[0];
+  const activeUserMember = useMemo<Member>(() => {
+    if (!authUser) {
+      return {
+        id: 'owner',
+        name: 'Workspace Owner',
+        roleTitle: 'Workspace Owner',
+        email: '',
+        accessRole: 'Owner',
+        avatarUrl: '',
+        initials: 'WO',
+      };
+    }
     const matched = members.find(
       (m) => m.email.toLowerCase() === authUser.email.toLowerCase()
     );
@@ -624,20 +818,49 @@ export default function App() {
       authUser.email
         .split('@')[0]
         .replace(/[._-]+/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+        .replace(/\b\w/g, (c) => c.toUpperCase()) ||
+      'Workspace Owner';
     const parts = rawName.trim().split(/\s+/);
     const initials =
       parts.length >= 2
         ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
         : rawName.slice(0, 2).toUpperCase();
     return {
-      ...members[0],
+      id: authUser.uid || 'owner',
       name: rawName,
+      roleTitle: 'Workspace Owner',
       email: authUser.email,
+      accessRole: 'Owner',
       avatarUrl: authUser.photoURL || '',
       initials,
     };
   }, [authUser, members]);
+
+  const resetLocalWorkspaceState = useCallback(() => {
+    setSelectedCardId(null);
+    setCommandOpen(false);
+    setQuickCreateOpen(false);
+    setCreateBoardOpen(false);
+    setInviteOpen(false);
+    setAutomationOpen(false);
+    setWorkspaceModalOpen(false);
+    setEditingWorkspace(null);
+    setDeletingWorkspace(null);
+    setDeleteAccountOpen(false);
+    setDeleteNeedsReauth(false);
+    setDeleteAccountError('');
+    setWorkspaces(INITIAL_WORKSPACES);
+    setActiveWorkspaceId(INITIAL_WORKSPACES[0].id);
+    setWorkspaceFilterId('all');
+    setBoardsByWorkspace({});
+    setActiveBoardId('');
+    setActiveSection('boards');
+    setActiveView('board');
+    setMembers([]);
+    setAutomations(INITIAL_AUTOMATIONS);
+    setIntegrations(INITIAL_INTEGRATIONS);
+    setNotifications([]);
+  }, []);
 
   const handleLoginSuccess = useCallback(
     (user: { email: string; name?: string; workspaceName?: string }) => {
@@ -655,11 +878,7 @@ export default function App() {
         // Ignore storage restrictions
       }
       if (user.workspaceName) {
-        const slug =
-          user.workspaceName
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '') || 'workspace';
+        const slug = slugifyWorkspace(user.workspaceName);
         const newWs: WorkspaceConfig = {
           id: `ws-${Date.now()}`,
           name: user.workspaceName,
@@ -668,13 +887,19 @@ export default function App() {
           defaultVisibility: 'Team Visible',
           archived: false,
         };
-        setWorkspaces((prev) => [newWs, ...prev]);
+        setWorkspaces([newWs]);
         setActiveWorkspaceId(newWs.id);
+      } else {
+        setWorkspaces(INITIAL_WORKSPACES);
+        setActiveWorkspaceId(INITIAL_WORKSPACES[0].id);
       }
-      setBoards([]);
+      setWorkspaceFilterId('all');
+      setBoardsByWorkspace({});
       setActiveBoardId('');
+      setActiveSection('boards');
+      setMembers([]);
+      setNotifications([]);
       setSelectedCardId(null);
-      setTutorialOpen(true);
       setAuthUser(nextUser);
     },
     []
@@ -705,6 +930,87 @@ export default function App() {
     setAuthUser(null);
   }, []);
 
+  const executeAccountDeletion = useCallback(async () => {
+    setIsDeletingAccount(true);
+    setDeleteAccountError('');
+
+    if (isFirebaseConfigured && auth?.currentUser) {
+      const currentFbUser = auth.currentUser;
+      try {
+        await deleteAllUserFirestoreData(currentFbUser.uid);
+        await deleteUser(currentFbUser);
+        try {
+          window.localStorage.removeItem(AUTH_STORAGE_KEY);
+          window.localStorage.removeItem(TUTORIAL_DISMISSED_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        resetLocalWorkspaceState();
+        setAuthUser(null);
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        if (code === 'auth/requires-recent-login') {
+          setDeleteNeedsReauth(true);
+          setDeleteAccountError('');
+        } else {
+          setDeleteAccountError(formatFirebaseAuthError(err));
+        }
+      } finally {
+        setIsDeletingAccount(false);
+      }
+      return;
+    }
+
+    // Local fallback account deletion
+    if (authUser?.email) {
+      deleteLocalAccount(authUser.email);
+    }
+    try {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      window.localStorage.removeItem(TUTORIAL_DISMISSED_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    resetLocalWorkspaceState();
+    setAuthUser(null);
+    setIsDeletingAccount(false);
+  }, [authUser?.email, resetLocalWorkspaceState]);
+
+  const handleReauthWithGoogleAndDelete = useCallback(async () => {
+    if (!auth?.currentUser || !googleProvider) return;
+    setIsDeletingAccount(true);
+    setDeleteAccountError('');
+    try {
+      await reauthenticateWithPopup(auth.currentUser, googleProvider);
+      setDeleteNeedsReauth(false);
+      await executeAccountDeletion();
+    } catch (err) {
+      setDeleteAccountError(formatFirebaseAuthError(err));
+      setIsDeletingAccount(false);
+    }
+  }, [executeAccountDeletion]);
+
+  const handleReauthWithPasswordAndDelete = useCallback(
+    async (password: string) => {
+      if (!auth?.currentUser || !auth.currentUser.email) return;
+      setIsDeletingAccount(true);
+      setDeleteAccountError('');
+      try {
+        const cred = EmailAuthProvider.credential(auth.currentUser.email, password);
+        await reauthenticateWithCredential(auth.currentUser, cred);
+        setDeleteNeedsReauth(false);
+        await executeAccountDeletion();
+      } catch (err) {
+        setDeleteAccountError(formatFirebaseAuthError(err));
+        setIsDeletingAccount(false);
+      }
+    },
+    [executeAccountDeletion]
+  );
+
   const handleDismissTutorial = useCallback(() => {
     setTutorialOpen(false);
     try {
@@ -722,6 +1028,13 @@ export default function App() {
       // Ignore storage errors
     }
   }, []);
+
+  const usesGoogleAuth = useMemo(() => {
+    if (!isFirebaseConfigured || !auth?.currentUser) return false;
+    return auth.currentUser.providerData.some(
+      (p) => p.providerId === 'google.com'
+    );
+  }, [authUser]);
 
   if (!authReady) {
     return (
@@ -746,14 +1059,24 @@ export default function App() {
       {/* Persistent 56px Top Navigation Bar */}
       <TopNav
         workspaces={workspaces}
-        activeWorkspaceId={activeWorkspaceId}
-        onSelectWorkspace={setActiveWorkspaceId}
+        activeWorkspaceId={activeWorkspace.id}
+        workspaceFilterId={workspaceFilterId}
+        onSelectWorkspaceFilter={(id) => {
+          setWorkspaceFilterId(id);
+          if (id !== 'all') {
+            setActiveWorkspaceId(id);
+          }
+          setActiveSection('boards');
+          setActiveBoardId('');
+          setSelectedCardId(null);
+        }}
+        onGoHome={handleGoHome}
         themeMode={themeMode}
         onChangeTheme={setThemeMode}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenQuickCreate={() => {
           if (!activeBoard) {
-            setCreateBoardOpen(true);
+            handleOpenCreateBoardForWorkspace(activeWorkspace.id);
           } else {
             setQuickCreateOpen(true);
           }
@@ -763,11 +1086,11 @@ export default function App() {
         membersById={membersById}
         currentUser={activeUserMember}
         onMarkAllRead={() => {
-          dirtyWorkspaceRef.current = true;
+          dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
         }}
         onSelectNotification={(notif) => {
-          dirtyWorkspaceRef.current = true;
+          dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
           setNotifications((prev) =>
             prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
           );
@@ -779,7 +1102,7 @@ export default function App() {
         }}
         onOpenSettings={() => setActiveSection('settings')}
         onSignOut={handleSignOut}
-        hasBoards={boards.length > 0}
+        hasActiveBoard={Boolean(activeBoard)}
       />
 
       {/* Main App Body: Sidebar + Content Viewport */}
@@ -791,15 +1114,25 @@ export default function App() {
           onCloseMobile={() => setMobileSidebarOpen(false)}
           activeSection={activeSection}
           onSelectSection={setActiveSection}
+          onGoHome={handleGoHome}
           activeView={activeView}
-          onSelectView={setActiveView}
+          onSelectView={(view) => {
+            setActiveView(view);
+            if (!activeBoard && boards.length > 0) {
+              setActiveBoardId(boards[0].id);
+            }
+          }}
           boards={boards}
+          starredItems={starredItems}
           activeBoardId={activeBoard?.id || ''}
-          onSelectBoard={(id) => {
-            setActiveBoardId(id);
+          onSelectBoard={(boardId, workspaceId) => {
+            if (workspaceId) {
+              setActiveWorkspaceId(workspaceId);
+            }
+            setActiveBoardId(boardId);
             setSelectedCardId(null);
           }}
-          onOpenCreateBoard={() => setCreateBoardOpen(true)}
+          onOpenCreateBoard={() => handleOpenCreateBoardForWorkspace(activeWorkspace.id)}
           tutorialOpen={tutorialOpen}
           onOpenTutorial={handleOpenTutorial}
           workspaceDomain="tasks.webvi.be"
@@ -810,26 +1143,51 @@ export default function App() {
             <>
               <TutorialPhase
                 open={tutorialOpen}
-                boards={boards}
+                boards={allBoards}
                 activeBoard={activeBoard}
                 onDismiss={handleDismissTutorial}
                 onComplete={handleDismissTutorial}
-                onOpenCreateBoard={() => setCreateBoardOpen(true)}
+                onOpenCreateBoard={() =>
+                  handleOpenCreateBoardForWorkspace(activeWorkspace.id)
+                }
                 onAddStarterLists={handleAddStarterLists}
                 onOpenQuickCreate={() => setQuickCreateOpen(true)}
                 onSwitchView={(view) => {
                   setActiveSection('boards');
                   setActiveView(view);
+                  if (!activeBoard && boards.length > 0) {
+                    setActiveBoardId(boards[0].id);
+                  }
                 }}
                 onOpenCommandPalette={() => setCommandOpen(true)}
               />
 
               {!activeBoard ? (
-                <EmptyBoardsState
-                  workspaceName={activeWorkspace.name}
-                  tutorialOpen={tutorialOpen}
-                  onOpenCreateBoard={() => setCreateBoardOpen(true)}
-                  onOpenTutorial={handleOpenTutorial}
+                <BoardsHomeView
+                  workspaces={workspaces}
+                  workspaceFilterId={workspaceFilterId}
+                  boardsByWorkspace={boardsByWorkspace}
+                  membersById={membersById}
+                  membersCount={members.length}
+                  onOpenBoard={(workspaceId, boardId) => {
+                    setActiveWorkspaceId(workspaceId);
+                    setActiveBoardId(boardId);
+                    setActiveView('board');
+                    setSelectedCardId(null);
+                  }}
+                  onToggleStarBoard={handleToggleStarBoard}
+                  onOpenCreateBoard={(workspaceId) =>
+                    handleOpenCreateBoardForWorkspace(workspaceId)
+                  }
+                  onOpenCreateWorkspace={() => {
+                    setEditingWorkspace(null);
+                    setWorkspaceModalOpen(true);
+                  }}
+                  onOpenEditWorkspace={(ws) => {
+                    setEditingWorkspace(ws);
+                    setWorkspaceModalOpen(true);
+                  }}
+                  onRequestDeleteWorkspace={(ws) => setDeletingWorkspace(ws)}
                 />
               ) : (
                 <>
@@ -837,6 +1195,7 @@ export default function App() {
                     board={activeBoard}
                     members={members}
                     filters={filters}
+                    onBackToHome={handleGoHome}
                     onUpdateFilters={setFilters}
                     onRenameBoard={(title) =>
                       updateActiveBoard((prev) => ({ ...prev, title }))
@@ -905,6 +1264,7 @@ export default function App() {
               members={members}
               activeBoard={activeBoard}
               onUpdateMemberRole={handleUpdateMemberRole}
+              onRemoveMember={handleRemoveMember}
               onOpenInvite={() => setInviteOpen(true)}
             />
           )}
@@ -915,30 +1275,41 @@ export default function App() {
               members={members}
               integrations={integrations}
               onUpdateWorkspace={(updated) => {
-                dirtyWorkspaceRef.current = true;
+                dirtyWorkspaceIdsRef.current.add(updated.id);
                 setWorkspaces((prev) =>
                   prev.map((w) => (w.id === updated.id ? updated : w))
                 );
               }}
               onUpdateMemberRole={handleUpdateMemberRole}
+              onRemoveMember={handleRemoveMember}
               onOpenInvite={() => setInviteOpen(true)}
               onToggleIntegration={(id) => {
-                dirtyWorkspaceRef.current = true;
+                dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
                 setIntegrations((prev) =>
                   prev.map((item) =>
                     item.id === id
-                      ? { ...item, connected: !item.connected }
+                      ? {
+                          ...item,
+                          connected: !item.connected,
+                          target: !item.connected ? 'Workspace Connected' : 'Not connected',
+                          lastSynced: !item.connected ? 'Just now' : 'Not synced yet',
+                        }
                       : item
                   )
                 );
               }}
               onArchiveWorkspace={() => {
-                dirtyWorkspaceRef.current = true;
+                dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
                 setWorkspaces((prev) =>
                   prev.map((w) =>
                     w.id === activeWorkspace.id ? { ...w, archived: true } : w
                   )
                 );
+              }}
+              onOpenDeleteAccount={() => {
+                setDeleteNeedsReauth(false);
+                setDeleteAccountError('');
+                setDeleteAccountOpen(true);
               }}
             />
           )}
@@ -957,7 +1328,7 @@ export default function App() {
           lists={activeBoard.lists}
           members={members}
           membersById={membersById}
-          currentUser={members[0]}
+          currentUser={activeUserMember}
           integrations={integrations}
           onClose={() => setSelectedCardId(null)}
           onUpdateCard={handleUpdateCard}
@@ -971,9 +1342,13 @@ export default function App() {
       <CommandPalette
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
-        boards={boards}
+        boards={allBoards}
         membersById={membersById}
         onSelectCard={(boardId, cardId) => {
+          const ownerWs = workspaces.find((ws) =>
+            (boardsByWorkspace[ws.id] || []).some((b) => b.id === boardId)
+          );
+          if (ownerWs) setActiveWorkspaceId(ownerWs.id);
           setActiveBoardId(boardId);
           setActiveSection('boards');
           setSelectedCardId(cardId);
@@ -981,16 +1356,19 @@ export default function App() {
         onSwitchView={(view) => {
           setActiveSection('boards');
           setActiveView(view);
+          if (!activeBoard && boards.length > 0) {
+            setActiveBoardId(boards[0].id);
+          }
         }}
         onChangeTheme={setThemeMode}
         onOpenQuickCreate={() => {
           if (!activeBoard) {
-            setCreateBoardOpen(true);
+            handleOpenCreateBoardForWorkspace(activeWorkspace.id);
           } else {
             setQuickCreateOpen(true);
           }
         }}
-        onOpenCreateBoard={() => setCreateBoardOpen(true)}
+        onOpenCreateBoard={() => handleOpenCreateBoardForWorkspace(activeWorkspace.id)}
       />
 
       {/* Quick Create Modal */}
@@ -1012,6 +1390,42 @@ export default function App() {
         onCreateBoard={handleCreateBoard}
       />
 
+      {/* Create / Edit Workspace Modal */}
+      <WorkspaceModal
+        open={workspaceModalOpen}
+        editingWorkspace={editingWorkspace}
+        onClose={() => {
+          setWorkspaceModalOpen(false);
+          setEditingWorkspace(null);
+        }}
+        onSaveWorkspace={handleSaveWorkspaceModal}
+      />
+
+      {/* Delete Workspace Modal */}
+      <DeleteWorkspaceModal
+        workspace={deletingWorkspace}
+        onClose={() => setDeletingWorkspace(null)}
+        onConfirmDelete={handleConfirmDeleteWorkspace}
+      />
+
+      {/* Delete Entire Account Modal */}
+      <DeleteAccountModal
+        open={deleteAccountOpen}
+        userEmail={authUser.email}
+        isDeleting={isDeletingAccount}
+        needsReauth={deleteNeedsReauth}
+        usesGoogleAuth={usesGoogleAuth}
+        errorMessage={deleteAccountError}
+        onClose={() => {
+          setDeleteAccountOpen(false);
+          setDeleteNeedsReauth(false);
+          setDeleteAccountError('');
+        }}
+        onConfirmDelete={executeAccountDeletion}
+        onReauthWithGoogle={handleReauthWithGoogleAndDelete}
+        onReauthWithPassword={handleReauthWithPasswordAndDelete}
+      />
+
       {/* Invite Member Modal */}
       <InviteMemberModal
         open={inviteOpen}
@@ -1025,7 +1439,7 @@ export default function App() {
         rules={automations}
         onClose={() => setAutomationOpen(false)}
         onToggleRule={(ruleId) => {
-          dirtyWorkspaceRef.current = true;
+          dirtyWorkspaceIdsRef.current.add(activeWorkspace.id);
           setAutomations((prev) =>
             prev.map((r) =>
               r.id === ruleId ? { ...r, enabled: !r.enabled } : r

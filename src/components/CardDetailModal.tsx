@@ -691,28 +691,52 @@ export const CardDetailModal: React.FC<CardDetailModalProps> = ({
                   </button>
                   {activeTool === 'members' && (
                     <div className="p-2 rounded-xl bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] space-y-1">
-                      {members.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            onUpdateCard(card.id, (prev) => ({
-                              ...prev,
-                              assigneeId: m.id,
-                            }));
-                            setActiveTool(null);
-                          }}
-                          className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between text-[12.5px] hover:bg-white dark:hover:bg-[#161F30] text-[#0F172A] dark:text-[#F1F5F9]"
-                        >
-                          <span className="flex items-center gap-2">
-                            <Avatar member={m} size="xs" />
-                            <span>{m.name}</span>
-                          </span>
-                          {card.assigneeId === m.id && (
-                            <Check className="w-3.5 h-3.5 text-[#4F46E5]" />
-                          )}
-                        </button>
-                      ))}
+                      {members.length === 0 ? (
+                        <div className="px-2 py-2 text-[12px] text-[#475569] dark:text-[#94A3B8]">
+                          No collaborators invited yet. Invite team members to assign cards.
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateCard(card.id, (prev) => ({
+                                ...prev,
+                                assigneeId: '',
+                              }));
+                              setActiveTool(null);
+                            }}
+                            className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between text-[12.5px] hover:bg-white dark:hover:bg-[#161F30] text-[#475569] dark:text-[#94A3B8]"
+                          >
+                            <span>Unassigned</span>
+                            {!card.assigneeId && (
+                              <Check className="w-3.5 h-3.5 text-[#4F46E5]" />
+                            )}
+                          </button>
+                          {members.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                onUpdateCard(card.id, (prev) => ({
+                                  ...prev,
+                                  assigneeId: m.id,
+                                }));
+                                setActiveTool(null);
+                              }}
+                              className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between text-[12.5px] hover:bg-white dark:hover:bg-[#161F30] text-[#0F172A] dark:text-[#F1F5F9]"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Avatar member={m} size="xs" />
+                                <span>{m.name}</span>
+                              </span>
+                              {card.assigneeId === m.id && (
+                                <Check className="w-3.5 h-3.5 text-[#4F46E5]" />
+                              )}
+                            </button>
+                          ))}
+                        </>
+                      )}
                     </div>
                   )}
 

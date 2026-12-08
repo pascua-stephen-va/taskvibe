@@ -66,7 +66,7 @@ service cloud.firestore {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
       allow create, update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId);
-      allow delete: if false;
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       match /workspaces/{workspaceId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(workspaceId);

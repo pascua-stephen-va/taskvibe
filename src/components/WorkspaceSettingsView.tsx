@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Hash,
   Shield,
+  Trash2,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -22,9 +23,11 @@ interface WorkspaceSettingsViewProps {
   integrations: IntegrationItem[];
   onUpdateWorkspace: (updated: WorkspaceConfig) => void;
   onUpdateMemberRole: (memberId: string, role: MemberRole) => void;
+  onRemoveMember?: (memberId: string) => void;
   onOpenInvite: () => void;
   onToggleIntegration: (id: string) => void;
   onArchiveWorkspace: () => void;
+  onOpenDeleteAccount: () => void;
 }
 
 export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
@@ -33,9 +36,11 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
   integrations,
   onUpdateWorkspace,
   onUpdateMemberRole,
+  onRemoveMember,
   onOpenInvite,
   onToggleIntegration,
   onArchiveWorkspace,
+  onOpenDeleteAccount,
 }) => {
   const [nameDraft, setNameDraft] = useState(workspace.name);
   const [urlDraft, setUrlDraft] = useState(workspace.url);
@@ -187,50 +192,68 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
             </button>
           </div>
 
-          <div className="divide-y divide-[#E2E8F0] dark:divide-[#273549]">
-            {members.map((m) => (
-              <div
-                key={m.id}
-                className="py-3 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Avatar member={m} size="md" />
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F1F5F9] truncate">
-                      {m.name}
-                    </div>
-                    <div className="text-[12px] text-[#475569] dark:text-[#94A3B8] truncate">
-                      {m.roleTitle} · {m.email}
+          {members.length === 0 ? (
+            <div className="rounded-xl bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-4 py-4 text-[13px] text-[#475569] dark:text-[#94A3B8]">
+              No collaborators invited yet. Use <span className="font-medium text-[#0F172A] dark:text-[#F1F5F9]">Invite Member</span> to add people to {workspace.name}.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E2E8F0] dark:divide-[#273549]">
+              {members.map((m) => (
+                <div
+                  key={m.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar member={m} size="md" />
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F1F5F9] truncate">
+                        {m.name}
+                      </div>
+                      <div className="text-[12px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        {m.roleTitle} · {m.email}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border ${roleBadgeClass(
-                      m.accessRole
-                    )}`}
-                  >
-                    <Shield className="w-3 h-3" />
-                    <span>{m.accessRole}</span>
-                  </span>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold border ${roleBadgeClass(
+                        m.accessRole
+                      )}`}
+                    >
+                      <Shield className="w-3 h-3" />
+                      <span>{m.accessRole}</span>
+                    </span>
 
-                  <select
-                    aria-label={`Change role for ${m.name}`}
-                    value={m.accessRole}
-                    onChange={(e) =>
-                      onUpdateMemberRole(m.id, e.target.value as MemberRole)
-                    }
-                    className="rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-2.5 py-1 text-[12px] text-[#0F172A] dark:text-[#F1F5F9]"
-                  >
-                    <option value="Owner">Owner</option>
-                    <option value="Admin">Admin</option>
-                    <option value="Editor">Editor</option>
-                  </select>
+                    <select
+                      aria-label={`Change role for ${m.name}`}
+                      value={m.accessRole}
+                      onChange={(e) =>
+                        onUpdateMemberRole(m.id, e.target.value as MemberRole)
+                      }
+                      className="rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-2.5 py-1 text-[12px] text-[#0F172A] dark:text-[#F1F5F9]"
+                    >
+                      <option value="Owner">Owner</option>
+                      <option value="Admin">Admin</option>
+                      <option value="Editor">Editor</option>
+                    </select>
+
+                    {onRemoveMember && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveMember(m.id)}
+                        aria-label={`Remove ${m.name}`}
+                        title={`Remove ${m.name}`}
+                        className="p-1.5 rounded-lg text-[#475569] dark:text-[#94A3B8] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Connected Integrations */}
@@ -252,13 +275,13 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
                       <FolderOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     )}
                     <span className="font-semibold text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9]">
-                      {intItem.provider} {intItem.target}
+                      {intItem.provider}
                     </span>
                   </div>
                   <p className="text-[12px] text-[#475569] dark:text-[#94A3B8]">
                     {intItem.connected
-                      ? `Connected · Last synced ${intItem.lastSynced}`
-                      : 'Disconnected'}
+                      ? `${intItem.target} · Last synced ${intItem.lastSynced}`
+                      : 'Not connected'}
                   </p>
                 </div>
 
@@ -280,7 +303,7 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
         </section>
 
         {/* Danger Zone */}
-        <section className="rounded-2xl bg-rose-50/50 dark:bg-rose-500/5 border border-rose-200 dark:border-rose-500/30 p-5 sm:p-6">
+        <section className="rounded-2xl bg-rose-50/50 dark:bg-rose-500/5 border border-rose-200 dark:border-rose-500/30 p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-display font-semibold text-[15px]">
@@ -325,6 +348,26 @@ export const WorkspaceSettingsView: React.FC<WorkspaceSettingsViewProps> = ({
                 Archive Workspace
               </button>
             )}
+          </div>
+
+          <div className="pt-4 border-t border-rose-200/80 dark:border-rose-500/25 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="font-display font-semibold text-[14.5px] text-rose-700 dark:text-rose-300">
+                Delete Entire Account
+              </div>
+              <p className="text-[13px] text-[#475569] dark:text-[#94A3B8]">
+                Permanently remove your account, all workspaces, boards, and synced data.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenDeleteAccount}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Entire Account</span>
+            </button>
           </div>
         </section>
       </div>

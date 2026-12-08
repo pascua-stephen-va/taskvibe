@@ -114,18 +114,10 @@ export const INITIAL_MEMBERS: Member[] = [
 
 export const INITIAL_WORKSPACES: WorkspaceConfig[] = [
   {
-    id: 'ws-launch-q4',
-    name: 'Product Launch Q4',
-    slug: 'product-launch-q4',
-    url: 'tasks.webvi.be/product-launch-q4',
-    defaultVisibility: 'Team Visible',
-    archived: false,
-  },
-  {
-    id: 'ws-platform-core',
-    name: 'WebVibe Core Platform',
-    slug: 'webvibe-core',
-    url: 'tasks.webvi.be/webvibe-core',
+    id: 'ws-product-ops',
+    name: 'Product Operations',
+    slug: 'product-operations',
+    url: 'tasks.webvi.be/product-operations',
     defaultVisibility: 'Team Visible',
     archived: false,
   },
@@ -601,25 +593,17 @@ export const INITIAL_AUTOMATIONS: AutomationRule[] = [
     id: 'auto-1',
     name: 'Auto-complete when moved to Done',
     trigger: 'When a card is moved to Done',
-    action: 'Mark due date complete & notify #product-launch',
+    action: 'Mark due date complete automatically',
     enabled: true,
-    runsCount: 18,
+    runsCount: 0,
   },
   {
     id: 'auto-2',
-    name: 'Escalate High Priority due soon',
+    name: 'Highlight High Priority due soon',
     trigger: '48 hours before due date on High Priority cards',
-    action: 'Post reminder in Slack #product-launch',
+    action: 'Highlight due badge in amber',
     enabled: true,
-    runsCount: 7,
-  },
-  {
-    id: 'auto-3',
-    name: 'WIP Guardrail Alert',
-    trigger: 'When In Progress exceeds 4 cards',
-    action: 'Notify Engineering Lead (Priya Nair)',
-    enabled: false,
-    runsCount: 2,
+    runsCount: 0,
   },
 ];
 
@@ -627,16 +611,16 @@ export const INITIAL_INTEGRATIONS: IntegrationItem[] = [
   {
     id: 'int-slack',
     provider: 'Slack',
-    target: '#product-launch',
-    connected: true,
-    lastSynced: '2 mins ago',
+    target: 'Not connected',
+    connected: false,
+    lastSynced: 'Not synced yet',
   },
   {
     id: 'int-drive',
     provider: 'Google Drive',
-    target: 'Q4 Launch Assets',
-    connected: true,
-    lastSynced: '14 mins ago',
+    target: 'Not connected',
+    connected: false,
+    lastSynced: 'Not synced yet',
   },
 ];
 

@@ -290,3 +290,44 @@ export async function saveBoardDoc(
     handleFirestoreError(error, OperationType.WRITE, docPath);
   }
 }
+
+export async function deleteWorkspaceDoc(
+  uid: string,
+  workspaceId: string
+): Promise<void> {
+  if (!db || !workspaceId) return;
+  const firestore = db;
+  const wsPath = `users/${uid}/workspaces/${workspaceId}`;
+  try {
+    const boardsSnap = await getDocs(collection(firestore, `${wsPath}/boards`));
+    if (!boardsSnap.empty) {
+      const batch = writeBatch(firestore);
+      boardsSnap.docs.forEach((bDoc) => {
+        batch.delete(bDoc.ref);
+      });
+      await batch.commit();
+    }
+    const batchWs = writeBatch(firestore);
+    batchWs.delete(doc(firestore, wsPath));
+    await batchWs.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, wsPath);
+  }
+}
+
+export async function deleteAllUserFirestoreData(uid: string): Promise<void> {
+  if (!db || !uid) return;
+  const firestore = db;
+  const wsCollectionPath = `users/${uid}/workspaces`;
+  const wsSnap = await getDocs(collection(firestore, wsCollectionPath));
+  for (const wsDoc of wsSnap.docs) {
+    await deleteWorkspaceDoc(uid, wsDoc.id);
+  }
+  try {
+    const batchUser = writeBatch(firestore);
+    batchUser.delete(doc(firestore, 'users', uid));
+    await batchUser.commit();
+  } catch {
+    // Older deployed rules may disallow user root deletion; subcollections are already removed.
+  }
+}

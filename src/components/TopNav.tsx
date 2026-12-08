@@ -23,7 +23,9 @@ import { Avatar } from './Avatar';
 interface TopNavProps {
   workspaces: WorkspaceConfig[];
   activeWorkspaceId: string;
-  onSelectWorkspace: (id: string) => void;
+  workspaceFilterId: string | 'all';
+  onSelectWorkspaceFilter: (id: string | 'all') => void;
+  onGoHome: () => void;
   themeMode: ThemeMode;
   onChangeTheme: (mode: ThemeMode) => void;
   onOpenCommandPalette: () => void;
@@ -36,7 +38,7 @@ interface TopNavProps {
   onSelectNotification: (notif: WorkspaceNotification) => void;
   onOpenSettings: () => void;
   onSignOut: () => void;
-  hasBoards?: boolean;
+  hasActiveBoard?: boolean;
 }
 
 const THEME_OPTIONS: { id: ThemeMode; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -48,7 +50,9 @@ const THEME_OPTIONS: { id: ThemeMode; label: string; icon: React.ComponentType<{
 export const TopNav: React.FC<TopNavProps> = ({
   workspaces,
   activeWorkspaceId,
-  onSelectWorkspace,
+  workspaceFilterId,
+  onSelectWorkspaceFilter,
+  onGoHome,
   themeMode,
   onChangeTheme,
   onOpenCommandPalette,
@@ -61,7 +65,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onSelectNotification,
   onOpenSettings,
   onSignOut,
-  hasBoards = true,
+  hasActiveBoard = false,
 }) => {
   const [wsOpen, setWsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -73,6 +77,12 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   const activeWorkspace =
     workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0];
+  const switcherLabel =
+    workspaceFilterId === 'all'
+      ? 'All Workspaces'
+      : workspaces.find((w) => w.id === workspaceFilterId)?.name ||
+        activeWorkspace?.name ||
+        'Workspace';
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   useEffect(() => {
@@ -104,8 +114,13 @@ export const TopNav: React.FC<TopNavProps> = ({
           <Menu className="w-4.5 h-4.5" />
         </button>
 
-        {/* TaskVibe Brand Lockup */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* TaskVibe Brand Lockup (returns to Boards & Workspaces Home) */}
+        <button
+          type="button"
+          onClick={onGoHome}
+          aria-label="TaskVibe Home"
+          className="flex items-center gap-1.5 sm:gap-2 shrink-0 rounded-lg px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+        >
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#4F46E5] dark:bg-[#6366F1] flex items-center justify-center shadow-sm shrink-0">
             <svg
               viewBox="0 0 24 24"
@@ -121,7 +136,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           <span className="font-display font-bold text-[15px] sm:text-[17px] tracking-tight text-[#0F172A] dark:text-[#F1F5F9] whitespace-nowrap">
             TaskVibe
           </span>
-        </div>
+        </button>
 
         <span
           aria-hidden="true"
@@ -135,9 +150,10 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={() => setWsOpen((v) => !v)}
             aria-expanded={wsOpen}
             aria-label="Switch workspace"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-[#0F172A] dark:text-[#F1F5F9] hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium bg-[#EBEEF4]/70 dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#273549] text-[#0F172A] dark:text-[#F1F5F9] hover:bg-[#EBEEF4] dark:hover:bg-[#273549] transition-colors whitespace-nowrap"
           >
-            <span className="truncate max-w-[155px]">{activeWorkspace.name}</span>
+            <span className="w-2 h-2 rounded-full bg-[#4F46E5] dark:bg-[#818CF8] shrink-0" aria-hidden="true" />
+            <span className="truncate max-w-[155px]">{switcherLabel}</span>
             <ChevronDown className="w-3.5 h-3.5 text-[#475569] dark:text-[#94A3B8]" />
           </button>
 
@@ -146,14 +162,34 @@ export const TopNav: React.FC<TopNavProps> = ({
               <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
                 Workspaces
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectWorkspaceFilter('all');
+                  setWsOpen(false);
+                }}
+                className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-[#0F172A] dark:text-[#F1F5F9] truncate">
+                    All Workspaces
+                  </div>
+                  <div className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                    Show all workspaces on home
+                  </div>
+                </div>
+                {workspaceFilterId === 'all' && (
+                  <Check className="w-4 h-4 text-[#4F46E5] dark:text-[#818CF8] shrink-0" />
+                )}
+              </button>
               {workspaces.map((ws) => {
-                const isSelected = ws.id === activeWorkspaceId;
+                const isSelected = workspaceFilterId === ws.id;
                 return (
                   <button
                     key={ws.id}
                     type="button"
                     onClick={() => {
-                      onSelectWorkspace(ws.id);
+                      onSelectWorkspaceFilter(ws.id);
                       setWsOpen(false);
                     }}
                     className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
@@ -211,13 +247,13 @@ export const TopNav: React.FC<TopNavProps> = ({
         <button
           type="button"
           onClick={onOpenQuickCreate}
-          aria-label={hasBoards ? 'Quick create card' : 'Create new board'}
-          title={hasBoards ? 'Quick create card' : 'Create new board'}
+          aria-label={hasActiveBoard ? 'Quick create card' : 'Create new board'}
+          title={hasActiveBoard ? 'Quick create card' : 'Create new board'}
           className="inline-flex items-center justify-center gap-1.5 h-7.5 sm:h-8 px-2 sm:px-3 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] dark:bg-[#6366F1] dark:hover:bg-[#818CF8] text-white text-[13px] font-medium transition-colors shadow-xs whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span className="hidden xl:inline">
-            {hasBoards ? 'New Card' : 'New Board'}
+            {hasActiveBoard ? 'New Card' : 'New Board'}
           </span>
         </button>
 
@@ -256,38 +292,44 @@ export const TopNav: React.FC<TopNavProps> = ({
                 )}
               </div>
               <div className="max-h-72 overflow-y-auto divide-y divide-[#E2E8F0] dark:divide-[#273549]">
-                {notifications.map((n) => {
-                  const actor = membersById[n.actorId];
-                  return (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectNotification(n);
-                        setNotifOpen(false);
-                      }}
-                      className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors ${
-                        !n.read ? 'bg-indigo-50/40 dark:bg-indigo-500/5' : ''
-                      }`}
-                    >
-                      {actor && <Avatar member={actor} size="xs" className="mt-0.5" />}
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[12.5px] leading-snug text-[#0F172A] dark:text-[#F1F5F9]">
-                          <span className="font-semibold">{actor?.name}</span>{' '}
-                          <span className="text-[#475569] dark:text-[#94A3B8]">
-                            {n.summary}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5 tabular-nums">
-                          {n.timestamp}
-                        </p>
-                      </div>
-                      {!n.read && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5] dark:bg-[#818CF8] mt-1.5 shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
+                {notifications.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-[12.5px] text-[#475569] dark:text-[#94A3B8]">
+                    You&apos;re all caught up — no notifications yet.
+                  </div>
+                ) : (
+                  notifications.map((n) => {
+                    const actor = membersById[n.actorId];
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectNotification(n);
+                          setNotifOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors ${
+                          !n.read ? 'bg-indigo-50/40 dark:bg-indigo-500/5' : ''
+                        }`}
+                      >
+                        {actor && <Avatar member={actor} size="xs" className="mt-0.5" />}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12.5px] leading-snug text-[#0F172A] dark:text-[#F1F5F9]">
+                            {actor?.name ? <span className="font-semibold">{actor.name} </span> : null}
+                            <span className="text-[#475569] dark:text-[#94A3B8]">
+                              {n.summary}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] mt-0.5 tabular-nums">
+                            {n.timestamp}
+                          </p>
+                        </div>
+                        {!n.read && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5] dark:bg-[#818CF8] mt-1.5 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
