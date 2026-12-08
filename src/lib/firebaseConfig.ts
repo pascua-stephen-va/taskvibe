@@ -8,11 +8,22 @@ export interface FirebaseClientConfig {
   databaseId?: string;
 }
 
+function cleanEnvValue(val: string | undefined): string {
+  if (!val) return '';
+  let trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function isRealValue(val: string | undefined): val is string {
-  if (!val) return false;
-  const trimmed = val.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith('MY_') || trimmed.includes('your-project')) {
+  const cleaned = cleanEnvValue(val);
+  if (!cleaned) return false;
+  if (cleaned.startsWith('MY_') || cleaned.includes('your-project')) {
     return false;
   }
   return true;
@@ -21,13 +32,13 @@ function isRealValue(val: string | undefined): val is string {
 export function parseFirebaseEnvConfig(
   env: Record<string, string | undefined>
 ): FirebaseClientConfig | null {
-  const apiKey = env.VITE_FIREBASE_API_KEY;
-  const authDomain = env.VITE_FIREBASE_AUTH_DOMAIN;
-  const projectId = env.VITE_FIREBASE_PROJECT_ID;
-  const storageBucket = env.VITE_FIREBASE_STORAGE_BUCKET;
-  const messagingSenderId = env.VITE_FIREBASE_MESSAGING_SENDER_ID;
-  const appId = env.VITE_FIREBASE_APP_ID;
-  const databaseId = env.VITE_FIREBASE_DATABASE_ID;
+  const apiKey = cleanEnvValue(env.VITE_FIREBASE_API_KEY);
+  const authDomain = cleanEnvValue(env.VITE_FIREBASE_AUTH_DOMAIN);
+  const projectId = cleanEnvValue(env.VITE_FIREBASE_PROJECT_ID);
+  const storageBucket = cleanEnvValue(env.VITE_FIREBASE_STORAGE_BUCKET);
+  const messagingSenderId = cleanEnvValue(env.VITE_FIREBASE_MESSAGING_SENDER_ID);
+  const appId = cleanEnvValue(env.VITE_FIREBASE_APP_ID);
+  const rawDatabaseId = cleanEnvValue(env.VITE_FIREBASE_DATABASE_ID);
 
   if (
     !isRealValue(apiKey) ||
@@ -38,28 +49,39 @@ export function parseFirebaseEnvConfig(
     return null;
   }
 
+  const databaseId =
+    isRealValue(rawDatabaseId) && rawDatabaseId !== '(default)'
+      ? rawDatabaseId
+      : undefined;
+
   return {
-    apiKey: apiKey.trim(),
-    authDomain: authDomain.trim(),
-    projectId: projectId.trim(),
+    apiKey,
+    authDomain,
+    projectId,
     storageBucket: isRealValue(storageBucket)
-      ? storageBucket.trim()
-      : `${projectId.trim()}.firebasestorage.app`,
-    messagingSenderId: isRealValue(messagingSenderId)
-      ? messagingSenderId.trim()
-      : '',
-    appId: appId.trim(),
-    databaseId: isRealValue(databaseId) ? databaseId.trim() : undefined,
+      ? storageBucket
+      : `${projectId}.firebasestorage.app`,
+    messagingSenderId: isRealValue(messagingSenderId) ? messagingSenderId : '',
+    appId,
+    databaseId,
   };
 }
 
 export function getFirebaseEnvConfig(): FirebaseClientConfig | null {
   const metaEnv =
-    typeof import.meta !== 'undefined' &&
-    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-      ? (import.meta as unknown as { env: Record<string, string | undefined> }).env
-      : {};
-  return parseFirebaseEnvConfig(metaEnv);
+    typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      : undefined;
+
+  return parseFirebaseEnvConfig({
+    VITE_FIREBASE_API_KEY: metaEnv?.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: metaEnv?.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_PROJECT_ID: metaEnv?.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_STORAGE_BUCKET: metaEnv?.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID: metaEnv?.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: metaEnv?.VITE_FIREBASE_APP_ID,
+    VITE_FIREBASE_DATABASE_ID: metaEnv?.VITE_FIREBASE_DATABASE_ID,
+  });
 }
 
 export function formatFirebaseAuthError(error: unknown): string {

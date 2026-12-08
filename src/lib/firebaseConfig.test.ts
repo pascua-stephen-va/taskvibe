@@ -20,10 +20,11 @@ test('parseFirebaseEnvConfig returns null when required vars are missing or plac
 
 test('parseFirebaseEnvConfig returns trimmed config when valid env vars are set', () => {
   const cfg = parseFirebaseEnvConfig({
-    VITE_FIREBASE_API_KEY: ' AIzaSyExampleKey ',
+    VITE_FIREBASE_API_KEY: ' "AIzaSyExampleKey" ',
     VITE_FIREBASE_AUTH_DOMAIN: 'taskvibe-prod.firebaseapp.com',
     VITE_FIREBASE_PROJECT_ID: 'taskvibe-prod',
-    VITE_FIREBASE_APP_ID: '1:123456:web:abcdef',
+    VITE_FIREBASE_APP_ID: "'1:123456:web:abcdef'",
+    VITE_FIREBASE_DATABASE_ID: '(default)',
   });
 
   assert.deepEqual(cfg, {
@@ -35,6 +36,15 @@ test('parseFirebaseEnvConfig returns trimmed config when valid env vars are set'
     appId: '1:123456:web:abcdef',
     databaseId: undefined,
   });
+
+  const namedDb = parseFirebaseEnvConfig({
+    VITE_FIREBASE_API_KEY: 'AIzaSyExampleKey',
+    VITE_FIREBASE_AUTH_DOMAIN: 'taskvibe-prod.firebaseapp.com',
+    VITE_FIREBASE_PROJECT_ID: 'taskvibe-prod',
+    VITE_FIREBASE_APP_ID: '1:123456:web:abcdef',
+    VITE_FIREBASE_DATABASE_ID: 'taskvibe-eu',
+  });
+  assert.equal(namedDb?.databaseId, 'taskvibe-eu');
 });
 
 test('formatFirebaseAuthError maps Firebase error codes to readable user messages', () => {

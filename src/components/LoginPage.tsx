@@ -538,16 +538,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <span className="text-[12px] font-medium whitespace-nowrap">
             Powered by
           </span>
-          <img
-            src="./assets/aistudio/exec-6b6f185a-5fff-4c94-8447-84a591aa78a3-Square-transparent_dffba87a.png"
-            alt="WebVibe"
-            className="h-6 sm:h-7 w-auto object-contain block dark:hidden select-none"
-          />
-          <img
-            src="./assets/aistudio/exec-d9059ba5-a3ce-429b-ab22-eef05f2ac084-square-transparent_753df4cd.png"
-            alt="WebVibe"
-            className="h-6 sm:h-7 w-auto object-contain hidden dark:block select-none"
-          />
+          <a
+            href="https://webvi.be"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Visit WebVibe website (opens in a new tab)"
+            className="inline-flex items-center hover:opacity-85 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] rounded-xs"
+          >
+            <img
+              src="./assets/aistudio/exec-6b6f185a-5fff-4c94-8447-84a591aa78a3-Square-transparent_dffba87a.png"
+              alt="WebVibe"
+              className="h-6 sm:h-7 w-auto object-contain block dark:hidden select-none"
+            />
+            <img
+              src="./assets/aistudio/exec-d9059ba5-a3ce-429b-ab22-eef05f2ac084-square-transparent_753df4cd.png"
+              alt="WebVibe"
+              className="h-6 sm:h-7 w-auto object-contain hidden dark:block select-none"
+            />
+          </a>
         </div>
       </footer>
     </div>
