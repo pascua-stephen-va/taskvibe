@@ -1,0 +1,8 @@
+{
+  "name": "TaskVibe",
+  "description": "Modern collaborative Kanban project management workspace hosted at tasks.webvi.be.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

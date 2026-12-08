@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated TaskVibe user profile stored privately per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 320 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "updatedAt"]
+    },
+    "WorkspaceRecord": {
+      "title": "WorkspaceRecord",
+      "description": "User workspace configuration, team roster, automations, integrations, and notifications.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "config": { "type": "object" },
+        "members": { "type": "array" },
+        "automations": { "type": "array" },
+        "integrations": { "type": "array" },
+        "notifications": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "config", "members", "automations", "integrations", "notifications", "updatedAt"]
+    },
+    "BoardRecord": {
+      "title": "BoardRecord",
+      "description": "Kanban board document containing lists and task cards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "starred": { "type": "boolean" },
+        "visibility": {
+          "type": "string",
+          "enum": ["Team Visible", "Workspace Private", "Public Read-Only"]
+        },
+        "lists": { "type": "array" },
+        "cards": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "starred", "visibility", "lists", "cards", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-owned workspaces and workspace settings."
+    },
+    "/users/{userId}/workspaces/{workspaceId}/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/BoardRecord" },
+      "description": "Kanban boards inside a workspace."
+    }
+  }
+}

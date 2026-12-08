@@ -1,0 +1,462 @@
+import React, { useState } from 'react';
+import { Plus, UserPlus, X, Zap } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AutomationRule,
+  KanbanList,
+  LabelId,
+  Member,
+  MemberRole,
+} from '../types/kanban';
+import { ALL_LABELS, LABEL_STYLES } from '../data/seedData';
+
+interface QuickCreateModalProps {
+  open: boolean;
+  lists: KanbanList[];
+  members: Member[];
+  onClose: () => void;
+  onCreate: (payload: {
+    title: string;
+    listId: string;
+    assigneeId: string;
+    dueDate: string;
+    labels: LabelId[];
+  }) => void;
+}
+
+export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
+  open,
+  lists,
+  members,
+  onClose,
+  onCreate,
+}) => {
+  const [title, setTitle] = useState('');
+  const [listId, setListId] = useState(lists[0]?.id || '');
+  const [assigneeId, setAssigneeId] = useState(members[0]?.id || '');
+  const [dueDate, setDueDate] = useState('2026-12-12');
+  const [selectedLabels, setSelectedLabels] = useState<LabelId[]>(['Planning']);
+
+  const toggleLabel = (lbl: LabelId) => {
+    setSelectedLabels((prev) =>
+      prev.includes(lbl) ? prev.filter((l) => l !== lbl) : [...prev, lbl]
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    onCreate({
+      title: title.trim(),
+      listId: listId || lists[0]?.id,
+      assigneeId: assigneeId || members[0]?.id,
+      dueDate,
+      labels: selectedLabels,
+    });
+    setTitle('');
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick create card"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            className="relative w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#273549] shadow-2xl p-5 z-10"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-[#F1F5F9]">
+                Create Task Card
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close quick create"
+                className="p-1.5 rounded-lg text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="qc-title"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Card Title
+                </label>
+                <input
+                  id="qc-title"
+                  type="text"
+                  autoFocus
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Finalize launch day checklist"
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9] outline-none focus:border-[#4F46E5]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="qc-list"
+                    className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                  >
+                    List
+                  </label>
+                  <select
+                    id="qc-list"
+                    value={listId}
+                    onChange={(e) => setListId(e.target.value)}
+                    className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-2.5 py-2 text-[13px] text-[#0F172A] dark:text-[#F1F5F9]"
+                  >
+                    {lists.map((lst) => (
+                      <option key={lst.id} value={lst.id}>
+                        {lst.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="qc-member"
+                    className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                  >
+                    Assignee
+                  </label>
+                  <select
+                    id="qc-member"
+                    value={assigneeId}
+                    onChange={(e) => setAssigneeId(e.target.value)}
+                    className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-2.5 py-2 text-[13px] text-[#0F172A] dark:text-[#F1F5F9]"
+                  >
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="qc-due"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Due Date
+                </label>
+                <input
+                  id="qc-due"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13px] text-[#0F172A] dark:text-[#F1F5F9]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]">
+                  Labels
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_LABELS.map((lbl) => {
+                    const active = selectedLabels.includes(lbl);
+                    const st = LABEL_STYLES[lbl];
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => toggleLabel(lbl)}
+                        className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-all ${
+                          active
+                            ? `${st.bg} ${st.text} ${st.border} ring-1 ring-[#4F46E5]`
+                            : 'bg-slate-100 dark:bg-[#161F30] text-[#475569] dark:text-[#94A3B8] border-[#E2E8F0] dark:border-[#273549]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[13px] font-medium"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Card</span>
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface InviteMemberModalProps {
+  open: boolean;
+  onClose: () => void;
+  onInvite: (name: string, email: string, role: MemberRole) => void;
+}
+
+export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
+  open,
+  onClose,
+  onInvite,
+}) => {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<MemberRole>('Editor');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) return;
+    onInvite(name.trim(), email.trim(), role);
+    setName('');
+    setEmail('');
+    setRole('Editor');
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Invite collaborator"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            className="relative w-full max-w-md rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#273549] shadow-2xl p-5 z-10"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-[#F1F5F9]">
+                Invite Collaborator
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close invite modal"
+                className="p-1.5 rounded-lg text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inv-name"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Full Name
+                </label>
+                <input
+                  id="inv-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Jordan Patel"
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inv-email"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Work Email
+                </label>
+                <input
+                  id="inv-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="jordan.patel@webvi.be"
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inv-role"
+                  className="block text-[12.5px] font-medium text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  Workspace Role
+                </label>
+                <select
+                  id="inv-role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as MemberRole)}
+                  className="w-full rounded-lg bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] px-3 py-2 text-[13.5px] text-[#0F172A] dark:text-[#F1F5F9]"
+                >
+                  <option value="Editor">Editor</option>
+                  <option value="Admin">Admin</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-2 rounded-lg text-[13px] font-medium text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[13px] font-medium"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Send Invite</span>
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface AutomationModalProps {
+  open: boolean;
+  rules: AutomationRule[];
+  onClose: () => void;
+  onToggleRule: (ruleId: string) => void;
+}
+
+export const AutomationModal: React.FC<AutomationModalProps> = ({
+  open,
+  rules,
+  onClose,
+  onToggleRule,
+}) => {
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Board automation rules"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#273549] shadow-2xl p-5 z-10"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4.5 h-4.5 text-amber-500" />
+                <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-[#F1F5F9]">
+                  Board Automation Rules
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close automation rules"
+                className="p-1.5 rounded-lg text-[#475569] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="rounded-xl bg-[#F4F6F9] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#273549] p-3.5 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                      {rule.name}
+                    </div>
+                    <div className="text-[12px] text-[#475569] dark:text-[#94A3B8]">
+                      {rule.trigger} → {rule.action}
+                    </div>
+                    <div className="text-[11px] text-[#4F46E5] dark:text-[#818CF8] font-medium tabular-nums">
+                      {rule.runsCount} runs this month
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={rule.enabled}
+                    aria-label={`Toggle ${rule.name}`}
+                    onClick={() => onToggleRule(rule.id)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                      rule.enabled
+                        ? 'bg-[#4F46E5]'
+                        : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                        rule.enabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
